@@ -51,6 +51,10 @@ begin
     log warning node 'ServiceDesk' 'Wiki search index not checked: {1}' with ({1} = $latestError/Message);
   end error;
   call microflow "ServiceDesk"."SUB_AgentBus_Startup" ();
+  -- single sign-on through the data lake's issuer (30-sso.mdl)
+  $SsoReady = call microflow OIDC.ASU_OIDC_Startup () on error without rollback begin
+    log warning node 'ServiceDesk' 'Single sign-on not set up: {1}' with ({1} = $latestError/Message);
+  end error;
   return true;
 end;
 

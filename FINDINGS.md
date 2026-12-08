@@ -1955,3 +1955,38 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake 7d6f97e (DuckD
   2. Height 182, inseam 84 and Trekking, then "Check my size", sent "Check my frame size with the BikeFitAgent — height: 182; inseam: 84; style: trekking".
   3. The answer (14 s) was the size as a ServiceDeskCard inside an A2UI surface: Frame size L, about 56 cm.
 - **Gates:** widget tests 32/32 (7 new), `check` passes on every script, `exec` a second time writes nothing, `docker check` 0 errors, `test` 67/67, `lint` unchanged (65 warnings).
+
+## duckgraphlake d818eeb as the bus broker
+
+Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckDB 2.0.1), mxcli nightly-20261207-faa12782f, in a fresh container.
+
+- **Drop-in.** Same flags (`.agentbus --pg-port 5433`), same ports. Business Events joined `agent-bus` and its consumer group at once; nothing in the app changed.
+- **`read_topic` on a topic that does not exist yet now fails** ("no topic agent-bus") instead of returning nothing. On a fresh lake the BikeFitAgent died at start. It now reads from offset 0 when the topic is missing, and keeps polling quietly until the first message creates it.
+- **Checked live:**
+  - outside caller → in-app CatalogAgent over MCP (`tools/agent-bus/ask.py`): completed in 6 s;
+  - outside → BikeFitAgent: A2UI `ServiceDeskCard` result;
+  - app → BikeFitAgent → app (`Tool_AgentBus_Ask` from an `mxcli test --local` run on `agent-bus-test`): A2UI answer back, 0.7 s.
+
+## Entity change data capture into duckgraphlake
+
+- **What:** `mdlsource/29-entity-cdc.mdl` publishes Customer, Order, Ticket, RefundRequest and Product as entity CDC (`ServiceDesk.ServiceDeskCDC`). Topics are `cdc.ServiceDeskCopilot.<Entity>.1.local`: mxcli takes the AppName from the project name, and the space is `local` under `run --local`.
+- **Snapshot:** the first start logged "Snapshot decision: 5 entities to snapshot". The lake then held 5, 64, 10, 1 and 23 rows. These match `count(*)` on the Postgres tables, and `list_classes` showed the same instance counts in the generated graph.
+- **Live change:** a ticket created through `Tool_CreateTicket` (a `@cleanup none` test run with `--attach`) appeared in `servicedeskcopilot.ticket` within 8 s. Its order joined, and `ticket_history` grew by the create plus the workflow's status updates.
+- **Associations arrive as `BIGINT[]`.** `o.Order_Customer = c.id` fails with "Unimplemented type for cast (BIGINT -> BIGINT[])", so use `list_contains(o.Order_Customer, c.id)`. In SPARQL they are links: `?t t:Ticket_Customer ?c . ?c c:Name ?name` works as written.
+- **The broker setting:** the runtime reads `Kafka.BootstrapServers`, a custom runtime setting, and not `BusinessEvents.ServerUrl`. MDL refuses it in `alter settings configuration` (MDL-SET04, only ten fixed keys), so it goes on the run command as `--runtime-setting`. Filed as ako/mxcli#2947.
+- **Tests stay out of the lake:** `mxcli test --local` does not pass the setting, so `test-runtime.log` shows "Skip starting Event Streams Change Observer". `ticket_history` was 13 rows before the 67-test run and 13 after.
+- **`run --test-endpoint` injects an `MxTest` module into the model while the app runs.** `lint` then reports CONV013 on `MxTest.RegisterEndpoint`, and `git status` shows extra `mprcontents/` units. `run stop` removes them. Stop the app before `git add`, or the module gets committed.
+- **Gates:** `check` passes, a second `exec` reports Unchanged and `docker check` reports 0 errors. `test` 67/67. `lint`: 1 error, 85 warnings. The error is MPR020 (ServiceDesk domain model never laid out), a rule in this nightly that is not about this change. `report`: 26/100.
+
+## Single sign-on and the HTTPS ingress through duckgraphlake
+
+- **Install:** `marketplace install 120371` (OIDC SSO 5.0.1) gave 30-odd CE1613 errors on `UserCommons.*` until `marketplace install 223053` (UserCommons 3.0.0) added that module too. After that, docker check reported 0 errors. The install kept the project's newer Combobox widget (2.5.0 over the package's 2.4.3) and repaired CE0463/CE6087 by itself.
+- **`run --local` runs with the Default configuration** once a project has two configurations (`--configuration` picks another). The OIDC constants set only on 'Local PostgreSQL' left `oidc$clientconfiguration` empty after startup. Setting them on Default as well, plus a restart, created the client. `watch` does not re-run the after-startup microflow, so a change to a constant needs `run restart`.
+- **Client creation:** `OIDC.ASU_OIDC_Startup` called from `ASU_App` creates the client from the discovery URL alone. The authorize, token, userinfo, logout and JWKS endpoints and the issuer were all filled in from `http://127.0.0.1:9495/.well-known/openid-configuration`.
+- **The sign-in, measured:** Playwright opened `https://servicedesk.servicedesk.local:8443/login.html` and clicked "Sign in with the data lake". It landed on the lake's `/oidc/authorize` page with `redirect_uri=https://servicedesk.servicedesk.local:8443/oauth/v2/callback`, which the module took from the forwarded headers (multi-domain support). After it signed in as `sam.agent`, the browser ended on `/p/home` behind the ingress. `system$user` held `sam.agent`, role SupportAgent, with FullName and Email taken from the lake's claims.
+- **The container's outbound proxy breaks local HTTPS in Chromium.** Chromium follows `HTTPS_PROXY` (even with `--no-proxy-server`) and gets ERR_CONNECTION_RESET for `*.servicedesk.local`. Run the browser with the proxy variables unset. `curl --noproxy '*'` works as it is.
+- **UserCommons disables MxAdmin at startup by default** (`UserCommons.DisableMxAdmin` = true). 30-sso.mdl sets it to false so nothing changes for existing admin access.
+- **Not done:** the MCP server's OAuth still uses Keycloak. Its token check calls RFC 7662 introspection, and the lake's discovery document lists no `introspection_endpoint`: only authorize, token, userinfo, logout and JWKS. Moving to the lake would mean checking JWTs against `/oidc/jwks` (or calling userinfo) instead.
+- **Gates:** `check` passes on 30-sso and 99-app-shell, and a second `exec` writes nothing. `lint` is unchanged at 1 error (MPR020) and 85 warnings; the marketplace modules add none. `report` 26/100, docker check 0 errors, `test` 67/67. The BikeFitAgent round trip still answers on the lake with its new config.
+- **Two Bouncy Castle versions in `vendorlib/`:** the OIDC module ships `bc*-jdk18on-1.86.jar` next to the 1.85 jars an earlier module brought. docker check and the runtime are fine with both (the sign-in above ran on them). Remove the 1.85 set only once the module that needs it says it accepts 1.86.
+- **GitHub push protection rejects the OIDC SSO module as installed.** Its JSON structure `OIDC.TokenResponse` ships a Salesforce sample response, and the sample's `refresh_token` matches GitHub's "Salesforce Refresh Token" pattern. `mdlsource/30a-oidc-sample-token.mdl` replaces that one value with a placeholder: the structure keeps its shape, docker check reports 0 errors and the tests pass. Re-run the script after updating the module. `marketplace diff 120371` lists the JSON structure as locally modified. It also lists `SUB_CreateOrUpdate_UserProvisioning`, which was already reported as modified right after `marketplace install`, before any edit; the install's repair step changed it, not this project.

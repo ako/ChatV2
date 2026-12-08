@@ -1,0 +1,44 @@
+mdl 1;
+
+-- Single sign-on through the data lake's OpenID Connect issuer.
+--
+-- duckgraphlake (the agent bus's broker, tools/start-helpers.sh) is also a
+-- development identity provider: it signs users in from its [[oidc.users]] and
+-- puts the app behind one HTTPS port with a host name of its own
+-- ([landscape]): https://servicedesk.servicedesk.local:8443/. The OIDC SSO
+-- module (Marketplace 5.0.1, with UserCommons 3.0.0) creates its client at
+-- startup from the constants below; "Sign in with the data lake" on the login
+-- page starts the flow, and a first sign-in creates the account.
+--
+-- Secrets are not set here: OIDC.ClientSecret and OIDC.EncryptionKey are passed
+-- per run with --constant ...=@file: (README, "Single sign-on").
+
+-- Users who sign in through the issuer need OIDC.User; administrators manage
+-- the client and user provisioning.
+alter user role "Customer" add module roles (OIDC.User);
+alter user role "SupportAgent" add module roles (OIDC.User);
+alter user role "CatalogManager" add module roles (OIDC.User);
+alter user role Administrator add module roles (OIDC.User, OIDC.Administrator, UserCommons.Administrator);
+
+-- The client, created at startup (OIDC.ASU_OIDC_Startup, called from ASU_App).
+-- Both configurations: run --local uses Default, Studio Pro 'Local PostgreSQL'.
+alter settings constant @OIDC.ClientID value 'servicedesk' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.ClientID value 'servicedesk' in configuration 'Default';
+alter settings constant @OIDC.ClientAlias value 'lake' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.ClientAlias value 'lake' in configuration 'Default';
+alter settings constant @OIDC.AutomaticConfigurationURL value 'http://127.0.0.1:9495/.well-known/openid-configuration' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.AutomaticConfigurationURL value 'http://127.0.0.1:9495/.well-known/openid-configuration' in configuration 'Default';
+alter settings constant @OIDC.SelectedScope value 'openid profile email' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.SelectedScope value 'openid profile email' in configuration 'Default';
+-- Behind the landscape's ingress the callback URL comes from the forwarded
+-- headers, so the same app answers on its own host name and on localhost.
+alter settings constant @OIDC.EnableMultiDomainSupport value 'true' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.EnableMultiDomainSupport value 'true' in configuration 'Default';
+alter settings constant @OIDC.AllowedHosts value '.servicedesk.local localhost 127.0.0.1' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.AllowedHosts value '.servicedesk.local localhost 127.0.0.1' in configuration 'Default';
+-- A first sign-in creates a support agent's account, named after the issuer's sub.
+alter settings constant @OIDC.Userrole value 'SupportAgent' in configuration 'Local PostgreSQL';
+alter settings constant @OIDC.Userrole value 'SupportAgent' in configuration 'Default';
+-- UserCommons would otherwise disable MxAdmin at startup.
+alter settings constant @UserCommons.DisableMxAdmin value 'false' in configuration 'Local PostgreSQL';
+alter settings constant @UserCommons.DisableMxAdmin value 'false' in configuration 'Default';

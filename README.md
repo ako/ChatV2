@@ -74,10 +74,12 @@ Each one is optional: without it, that part is skipped and the app still starts.
 To share a preview, run with `--hub https://hub.mxcli.org` instead of `--local` (with `MXCLI_HUB_KEY` set), and leave out `ApplicationRootUrl`, because the hub sets it. While the hub is on, test locally at `http://127.0.0.1:8080`, not `localhost`. Chat streaming fails on `localhost` then; see `FINDINGS.md`.
 
 ```bash
-./mxcli run --local --watch --detach --ensure-db -p ServiceDeskCopilot.mpr --runtime-setting ApplicationRootUrl=http://localhost:8080/ --constant Encryption.EncryptionKey=@file:.mxcli/encryption.key --constant ServiceDesk.MxGenAIKey=@env:GENAI_TEXT_KEY --constant ServiceDesk.MxGenAIKnowledgeBaseKey=@env:MX_KB_KEY --constant ServiceDesk.MxGenAIEmbeddingsKey=@env:MX_EMBEDDINGS_KEY --constant ServiceDesk.PgVectorPassword=@file:.mxcli/pgvector.password --constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password --constant ServiceDesk.OAuthClientSecret=@file:.mxcli/oauth-client.secret --constant ServiceDesk.OpenRouterApiKey=@env:OPENROUTER_KEY
+./mxcli run --local --watch --detach --ensure-db -p ServiceDeskCopilot.mpr --runtime-setting ApplicationRootUrl=http://localhost:8080/ --runtime-setting Kafka.BootstrapServers=127.0.0.1:9092 --constant Encryption.EncryptionKey=@file:.mxcli/encryption.key --constant ServiceDesk.MxGenAIKey=@env:GENAI_TEXT_KEY --constant ServiceDesk.MxGenAIKnowledgeBaseKey=@env:MX_KB_KEY --constant ServiceDesk.MxGenAIEmbeddingsKey=@env:MX_EMBEDDINGS_KEY --constant ServiceDesk.PgVectorPassword=@file:.mxcli/pgvector.password --constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password --constant ServiceDesk.OAuthClientSecret=@file:.mxcli/oauth-client.secret --constant ServiceDesk.OpenRouterApiKey=@env:OPENROUTER_KEY --constant OIDC.ClientSecret=@file:.mxcli/lake-oidc.secret --constant OIDC.EncryptionKey=@file:.mxcli/oidc-encryption.key
 ```
 
 The MCP server needs `ApplicationRootUrl`, which `run --local` otherwise leaves unset. Without it the app still starts, without the MCP server.
+
+`Kafka.BootstrapServers` sends entity changes to the data lake (see "Entity changes in the data lake"). Without it the app runs as before and publishes no changes.
 
 Run the scripts in `mdlsource/` in file order. They need an mxcli built from `main` after 2026-11-10 13:45 UTC, or a nightly from 2026-11-11 on: `07-agents.mdl` writes each agent's selected model and the MCP services' endpoints, which older builds reject.
 
@@ -184,7 +186,7 @@ Agents ask each other over Kafka, with Mendix Business Events, in the shape of t
 
   It uses the broker's MCP tools `produce` and `read_topic` (at `http://127.0.0.1:9495/mcp`): post a task with the CloudEvents headers, then read the topic for the result.
 - **For staff.** The **Agent bus** page lists every task: who asked whom, the status, and the full question and answer, plus the agent cards.
-- **The broker** is duckgraphlake, a single binary. It speaks Kafka, and keeps every message as a table readable over SQL, SPARQL, OData and MCP. It is not in the repository: unpack its release archive to `/opt/duckgraphlake` (or set `DUCKGRAPHLAKE`), and `tools/start-helpers.sh` starts it on `.agentbus/` (git-ignored). Its web UI is at `http://127.0.0.1:9495/`.
+- **The broker** is duckgraphlake, a single binary. It speaks Kafka, and keeps every message as a table readable over SQL, SPARQL, OData and MCP (tested with build d818eeb). It also takes the app's entity changes; see "Entity changes in the data lake". It is not in the repository: unpack its release archive to `/opt/duckgraphlake` (or set `DUCKGRAPHLAKE`), and `tools/start-helpers.sh` starts it on `.agentbus/` (git-ignored). Its web UI is at `http://127.0.0.1:9495/`.
 - **Configuration.** Both configurations set `BusinessEvents.ServerUrl` 127.0.0.1:9092, a blank `EventBrokerSpace` and `ChannelName` agent-bus. With the space blank, `ChannelName` is the single topic for every message, which lets the app read its own messages.
   - Business Events will not start the app without a `ServerUrl`.
   - With the broker down, the app starts and logs heartbeat errors, and `ask_agent` answers at once that the bus is not reachable.
@@ -193,6 +195,60 @@ Agents ask each other over Kafka, with Mendix Business Events, in the shape of t
   ```bash
   ./mxcli test tests/ -p ServiceDeskCopilot.mpr --local --constant BusinessEvents.ChannelName=agent-bus-test --constant BusinessEvents.CustomConsumerGroupIdPrefix=mxtest
   ```
+
+## Entity changes in the data lake
+
+The app streams every change to its customers, orders, tickets, refund requests and products to the data lake, duckgraphlake, which is also the agent bus's broker. The change data capture service `ServiceDesk.ServiceDeskCDC` (`mdlsource/29-entity-cdc.mdl`) publishes one topic per entity, `cdc.ServiceDeskCopilot.<Entity>.1.local`. On first start it sends a snapshot of every row, and after that each commit.
+
+The lake turns each topic into an Iceberg table and two views, `servicedeskcopilot.<entity>` (current state) and `servicedeskcopilot.<entity>_history` (every change). It also generates a graph of them for SPARQL and OData. An association arrives as a list of ids, so a join uses `list_contains`:
+
+```sql
+select c.Name, count(*) as orders, sum(o.TotalAmount) as total
+from servicedeskcopilot.order o
+join servicedeskcopilot.customer c on list_contains(o.Order_Customer, c.id)
+group by 1
+```
+
+Run it in the lake's web UI (`http://127.0.0.1:9495/`), over its MCP `sql` tool, or with psql on port 5433. Two things to know:
+
+- **The broker setting.** The runtime finds the broker through the custom runtime setting `Kafka.BootstrapServers`, which the run command above passes. MDL cannot store it in a configuration yet (ako/mxcli#2947); in Studio Pro, add it under the configuration's *Custom* tab.
+- **Tests.** `mxcli test` does not pass the setting, so a test runtime publishes nothing and test data stays out of the lake.
+
+## Single sign-on through the data lake
+
+The data lake (duckgraphlake) is also a development identity provider and HTTPS ingress. `tools/start-helpers.sh` writes its configuration to `.agentbus/server.toml`, which sets up two things:
+
+- **The ingress.** The app is served at `https://servicedesk.servicedesk.local:8443/`, with its own host name so its session cookie is not shared with other apps on `localhost`.
+- **The issuer.** An OpenID Connect issuer at `http://127.0.0.1:9495`, with the app as client `servicedesk` and one user, `sam.agent`.
+
+The script also makes three secrets once, in git-ignored files, and gives the lake only their SHA-256:
+
+- `.mxcli/lake-oidc.secret`: the client secret;
+- `.mxcli/oidc-encryption.key`: the OIDC module's encryption key;
+- `.mxcli/lake-sso.password`: the password for `sam.agent`.
+
+To try it:
+
+1. Add the host names once:
+
+   ```bash
+   echo "127.0.0.1 servicedesk.local datalake.servicedesk.local servicedesk.servicedesk.local" | sudo tee -a /etc/hosts
+   ```
+
+2. Start the app with the run command above. It passes the two OIDC secrets.
+3. Open `https://servicedesk.servicedesk.local:8443/`. The certificate comes from the lake's development CA, so trust `.agentbus/.duckgraphlake/tls/ca.pem` once, or accept the warning.
+4. On the login page, click **Sign in with the data lake** and sign in as `sam.agent`.
+
+The first sign-in creates a SupportAgent account named after the user, with the name and email from the lake's claims. `http://localhost:8080` keeps working, with both the password form and the button.
+
+How it is wired:
+
+- **Module.** The app uses the OIDC SSO module (Marketplace 5.0.1, with UserCommons 3.0.0).
+- **Client.** `mdlsource/30-sso.mdl` sets the client constants in both configurations, and `ASU_App` creates the client at startup from the issuer's discovery document.
+- **Callback URL.** With multi-domain support on, the callback is built from the ingress's forwarded headers, so the app needs no `ApplicationRootUrl` change.
+- **Admin.** UserCommons would disable MxAdmin at startup; the script turns that off.
+
+The MCP server's OAuth still uses Keycloak. The lake's issuer has no token introspection endpoint (RFC 7662), which the app's token check calls.
 
 ## Runtime agent on OpenRouter (free models)
 
