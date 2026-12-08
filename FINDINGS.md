@@ -1966,3 +1966,14 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
   - outside caller → in-app CatalogAgent over MCP (`tools/agent-bus/ask.py`): completed in 6 s;
   - outside → BikeFitAgent: A2UI `ServiceDeskCard` result;
   - app → BikeFitAgent → app (`Tool_AgentBus_Ask` from an `mxcli test --local` run on `agent-bus-test`): A2UI answer back, 0.7 s.
+
+## Entity change data capture into duckgraphlake
+
+- **What:** `mdlsource/29-entity-cdc.mdl` publishes Customer, Order, Ticket, RefundRequest and Product as entity CDC (`ServiceDesk.ServiceDeskCDC`). Topics are `cdc.ServiceDeskCopilot.<Entity>.1.local`: mxcli takes the AppName from the project name, and the space is `local` under `run --local`.
+- **Snapshot:** the first start logged "Snapshot decision: 5 entities to snapshot". The lake then held 5, 64, 10, 1 and 23 rows. These match `count(*)` on the Postgres tables, and `list_classes` showed the same instance counts in the generated graph.
+- **Live change:** a ticket created through `Tool_CreateTicket` (a `@cleanup none` test run with `--attach`) appeared in `servicedeskcopilot.ticket` within 8 s. Its order joined, and `ticket_history` grew by the create plus the workflow's status updates.
+- **Associations arrive as `BIGINT[]`.** `o.Order_Customer = c.id` fails with "Unimplemented type for cast (BIGINT -> BIGINT[])", so use `list_contains(o.Order_Customer, c.id)`. In SPARQL they are links: `?t t:Ticket_Customer ?c . ?c c:Name ?name` works as written.
+- **The broker setting:** the runtime reads `Kafka.BootstrapServers`, a custom runtime setting, and not `BusinessEvents.ServerUrl`. MDL refuses it in `alter settings configuration` (MDL-SET04, only ten fixed keys), so it goes on the run command as `--runtime-setting`. Filed as ako/mxcli#2947.
+- **Tests stay out of the lake:** `mxcli test --local` does not pass the setting, so `test-runtime.log` shows "Skip starting Event Streams Change Observer". `ticket_history` was 13 rows before the 67-test run and 13 after.
+- **`run --test-endpoint` injects an `MxTest` module into the model while the app runs.** `lint` then reports CONV013 on `MxTest.RegisterEndpoint`, and `git status` shows extra `mprcontents/` units. `run stop` removes them. Stop the app before `git add`, or the module gets committed.
+- **Gates:** `check` passes, a second `exec` reports Unchanged and `docker check` reports 0 errors. `test` 67/67. `lint`: 1 error, 85 warnings. The error is MPR020 (ServiceDesk domain model never laid out), a rule in this nightly that is not about this change. `report`: 26/100.

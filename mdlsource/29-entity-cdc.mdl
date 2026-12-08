@@ -1,0 +1,21 @@
+mdl 1;
+
+-- Entity change data capture: the service desk's core records stream to the
+-- data lake (duckgraphlake locally) as Debezium-style change events, one
+-- Kafka topic per entity: cdc.<AppName>.<Entity>.1.<space>. The lake turns
+-- each into an Iceberg table, a current-state view and a generated graph.
+-- The runtime reads the broker from the custom runtime setting
+-- Kafka.BootstrapServers, which MDL cannot write into a configuration yet:
+-- pass it to run with --runtime-setting Kafka.BootstrapServers=127.0.0.1:9092
+-- (README, "Run it"); ako/mxcli#2947.
+
+/** The service desk's customers, orders, tickets, refunds and products, streamed to the data lake. */
+create or modify change data capture service ServiceDesk.ServiceDeskCDC
+( ServiceName: 'ServiceDeskCDC' )
+{
+  entity ServiceDesk.Customer (Name, Email, Company);
+  entity ServiceDesk.Order (OrderNumber, OrderDate, Status, TotalAmount, Carrier, TrackingCode, Order_Customer);
+  entity ServiceDesk.Ticket (TicketNumber, Subject, Category, Priority, Status, TriageSummary, Ticket_Customer, Ticket_Order);
+  entity ServiceDesk.RefundRequest (Amount, Reason, Status, RefundRequest_Order);
+  entity ServiceDesk.Product (Sku, Name, Kind, Price, WarrantyYears, WheelSize, SeatPostDiameter, Brakes, RackMount);
+};

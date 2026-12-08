@@ -74,10 +74,12 @@ Each one is optional: without it, that part is skipped and the app still starts.
 To share a preview, run with `--hub https://hub.mxcli.org` instead of `--local` (with `MXCLI_HUB_KEY` set), and leave out `ApplicationRootUrl`, because the hub sets it. While the hub is on, test locally at `http://127.0.0.1:8080`, not `localhost`. Chat streaming fails on `localhost` then; see `FINDINGS.md`.
 
 ```bash
-./mxcli run --local --watch --detach --ensure-db -p ServiceDeskCopilot.mpr --runtime-setting ApplicationRootUrl=http://localhost:8080/ --constant Encryption.EncryptionKey=@file:.mxcli/encryption.key --constant ServiceDesk.MxGenAIKey=@env:GENAI_TEXT_KEY --constant ServiceDesk.MxGenAIKnowledgeBaseKey=@env:MX_KB_KEY --constant ServiceDesk.MxGenAIEmbeddingsKey=@env:MX_EMBEDDINGS_KEY --constant ServiceDesk.PgVectorPassword=@file:.mxcli/pgvector.password --constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password --constant ServiceDesk.OAuthClientSecret=@file:.mxcli/oauth-client.secret --constant ServiceDesk.OpenRouterApiKey=@env:OPENROUTER_KEY
+./mxcli run --local --watch --detach --ensure-db -p ServiceDeskCopilot.mpr --runtime-setting ApplicationRootUrl=http://localhost:8080/ --runtime-setting Kafka.BootstrapServers=127.0.0.1:9092 --constant Encryption.EncryptionKey=@file:.mxcli/encryption.key --constant ServiceDesk.MxGenAIKey=@env:GENAI_TEXT_KEY --constant ServiceDesk.MxGenAIKnowledgeBaseKey=@env:MX_KB_KEY --constant ServiceDesk.MxGenAIEmbeddingsKey=@env:MX_EMBEDDINGS_KEY --constant ServiceDesk.PgVectorPassword=@file:.mxcli/pgvector.password --constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password --constant ServiceDesk.OAuthClientSecret=@file:.mxcli/oauth-client.secret --constant ServiceDesk.OpenRouterApiKey=@env:OPENROUTER_KEY
 ```
 
 The MCP server needs `ApplicationRootUrl`, which `run --local` otherwise leaves unset. Without it the app still starts, without the MCP server.
+
+`Kafka.BootstrapServers` sends entity changes to the data lake (see "Entity changes in the data lake"). Without it the app runs as before and publishes no changes.
 
 Run the scripts in `mdlsource/` in file order. They need an mxcli built from `main` after 2026-11-10 13:45 UTC, or a nightly from 2026-11-11 on: `07-agents.mdl` writes each agent's selected model and the MCP services' endpoints, which older builds reject.
 
@@ -184,7 +186,7 @@ Agents ask each other over Kafka, with Mendix Business Events, in the shape of t
 
   It uses the broker's MCP tools `produce` and `read_topic` (at `http://127.0.0.1:9495/mcp`): post a task with the CloudEvents headers, then read the topic for the result.
 - **For staff.** The **Agent bus** page lists every task: who asked whom, the status, and the full question and answer, plus the agent cards.
-- **The broker** is duckgraphlake, a single binary. It speaks Kafka, and keeps every message as a table readable over SQL, SPARQL, OData and MCP. It is not in the repository: unpack its release archive to `/opt/duckgraphlake` (or set `DUCKGRAPHLAKE`), and `tools/start-helpers.sh` starts it on `.agentbus/` (git-ignored). Its web UI is at `http://127.0.0.1:9495/`.
+- **The broker** is duckgraphlake, a single binary. It speaks Kafka, and keeps every message as a table readable over SQL, SPARQL, OData and MCP (tested with build d818eeb). It also takes the app's entity changes; see "Entity changes in the data lake". It is not in the repository: unpack its release archive to `/opt/duckgraphlake` (or set `DUCKGRAPHLAKE`), and `tools/start-helpers.sh` starts it on `.agentbus/` (git-ignored). Its web UI is at `http://127.0.0.1:9495/`.
 - **Configuration.** Both configurations set `BusinessEvents.ServerUrl` 127.0.0.1:9092, a blank `EventBrokerSpace` and `ChannelName` agent-bus. With the space blank, `ChannelName` is the single topic for every message, which lets the app read its own messages.
   - Business Events will not start the app without a `ServerUrl`.
   - With the broker down, the app starts and logs heartbeat errors, and `ask_agent` answers at once that the bus is not reachable.
@@ -193,6 +195,24 @@ Agents ask each other over Kafka, with Mendix Business Events, in the shape of t
   ```bash
   ./mxcli test tests/ -p ServiceDeskCopilot.mpr --local --constant BusinessEvents.ChannelName=agent-bus-test --constant BusinessEvents.CustomConsumerGroupIdPrefix=mxtest
   ```
+
+## Entity changes in the data lake
+
+The app streams every change to its customers, orders, tickets, refund requests and products to the data lake, duckgraphlake, which is also the agent bus's broker. The change data capture service `ServiceDesk.ServiceDeskCDC` (`mdlsource/29-entity-cdc.mdl`) publishes one topic per entity, `cdc.ServiceDeskCopilot.<Entity>.1.local`. On first start it sends a snapshot of every row, and after that each commit.
+
+The lake turns each topic into an Iceberg table and two views, `servicedeskcopilot.<entity>` (current state) and `servicedeskcopilot.<entity>_history` (every change). It also generates a graph of them for SPARQL and OData. An association arrives as a list of ids, so a join uses `list_contains`:
+
+```sql
+select c.Name, count(*) as orders, sum(o.TotalAmount) as total
+from servicedeskcopilot.order o
+join servicedeskcopilot.customer c on list_contains(o.Order_Customer, c.id)
+group by 1
+```
+
+Run it in the lake's web UI (`http://127.0.0.1:9495/`), over its MCP `sql` tool, or with psql on port 5433. Two things to know:
+
+- **The broker setting.** The runtime finds the broker through the custom runtime setting `Kafka.BootstrapServers`, which the run command above passes. MDL cannot store it in a configuration yet (ako/mxcli#2947); in Studio Pro, add it under the configuration's *Custom* tab.
+- **Tests.** `mxcli test` does not pass the setting, so a test runtime publishes nothing and test data stays out of the lake.
 
 ## Runtime agent on OpenRouter (free models)
 
