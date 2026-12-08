@@ -1,0 +1,24 @@
+mdl 1;
+
+-- Patch to the OIDC SSO marketplace module (5.0.1): its TokenResponse JSON
+-- structure ships a Salesforce sample response whose refresh_token GitHub's
+-- push protection reports as a secret, which blocks every push. The sample
+-- value is replaced with a placeholder; the structure's shape is unchanged.
+-- Re-run after updating the module.
+create or modify json structure OIDC.TokenResponse
+  folder 'Implementation/2. Login Flow/2b. Callback/shared/OAuth Token Mapping'
+  sample $${
+  "access_token": "00D2p000001yPg!ASAAQAiGfjL..VMykicw72QBiDV8yhjQMtZdKmTq67kvScwoILdrVLmWK1Vb0MM48DJKI3ZMr_DOJak_2A3yPAFFEkufDWcW",
+  "refresh_token": "example-refresh-token",
+  "signature": "cTKoIJb/1YG44us/F5DRSl3MMcua0/X046R1pxiXyA=",
+  "scope": "refresh_token full",
+  "id_token": "eyJraWQiOiIyMjIiLCJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdF9oYXNoIjoiZ2lfMlN6aW5xbTJXSWt3M245M1VQUSIsInN1YiI6Imh0dHBzOi8vbG9naW4uc2FsZXNmb3JjZS5jb20vaWQvMDBEMnAwMDAwMDEzeVBnRUFJLzAwNTJwMDAwMDA5R0U0bkFBRyIsImF1ZCI6IjNNVkc5Nl83WU0yc0k5d1M4Znk2SEJOdVBqTDBXNUJMcTloNldUQjJjREw4X1RV9lY3pYZ29PZ3Z0bWE1ZU5PckpDY2p5dlZXeVJjeWwuUW5WSXgiLCJpc3MiOiJodHRwczovL2xvZ2luLnNhbGVzZm9yY2UuY29tIiwiZXhwIjoxNTcxOTk2MTIyLCJpYXQiOjE1NzE5OTYwMDJ9.UZJ22JRB-U33df6bdyaXOzRF4KAdfWH8CoINCvmZnqRFJYhgk_f_r0v3A6d7rznEkp_QFt65xri-oV5434sm1TlMgBKc1OCxLZMp4e7b_rbl9mU4uYjm5be_jEPKTroF1PArTJT3E1s--YgRRkHXdL5sM5vS9ZgsVLE9Xq9_2urjSb1mnMLp7jKYW3eHR4OC1D0e-F1nPAHiZ24u93XM2tzuA_rTqbninLKrtieYZsqxKqZHS3mhOVc1cIS7dFCaRrnnNp4q-n8we-8scIkeD229c-yaFXosvy5t4M6pGuiLqAJKPs0dS2C5jokmwLJgkuizTKf0wmumH9fNhyBENV0AszJ7L0KPJlHdRcUxqu70Zr2net5YQcw-Gy2sqyF_-wzJN-_khtznmJ47pkq3MUeO1gU3m56NhMOHODSpJ8swvM8XMl2GVO4hSsVkHUT-7FHFXfUXhgFIDUMAhVcuDGK1v0vVmEYpA2-fzMBtSBeDmO9Pdotg9NBCWfpHb1Mo0q0OWNoz0wvKSx_AvlcX9AoWwDc7H80Dw0Ld8pvx6S1ua5fXapyf9Bb9uBsPK7wbwKrA5xbVyjsyRCiDQckzmScEZgdJVtTtmaq5L0-eMKFgIm4DCOFQhpO3YwVXRxsDnSgQZFESC3s66Wdo-aRmyZnqz0Ke1JrY-ISdF71WDqo",
+  "instance_url": "https://brave-panda-ep9ef-dev-ed.my.salesforce.com",
+  "id": "https://login.salesforce.com/id/00D2p0000013yPgEAI/0052p000009G4nAAG",
+  "token_type": "Bearer",
+  "issued_at": "1571996102980",
+  "expires_in": 3600
+}$$
+  CUSTOM NAME map (
+    'id' as '_id'
+  );

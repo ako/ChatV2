@@ -7,6 +7,7 @@
 #         /opt/duckgraphlake/duckgraphlake, from the release archive with its
 #         extensions/ folder). Its data folder is .agentbus/ (git-ignored).
 #         With it: the BikeFitAgent, an outside agent on the bus that answers in A2UI.
+# 8443  HTTPS ingress and sign-in           duckgraphlake [landscape] and OIDC issuer
 # The product graph needs no server: the runtime answers SPARQL itself
 # (mdlsource/25-sparql-in-runtime.mdl).
 # Logs go to /tmp/servicedesk-<name>.log. Run from the project root.
@@ -21,8 +22,33 @@ start() { # port name command...
 start 8765 carrier python3 tools/carrier-mcp/server.py
 DGL="${DUCKGRAPHLAKE:-/opt/duckgraphlake/duckgraphlake}"
 if [ -x "$DGL" ]; then
-  mkdir -p .agentbus
-  start 9092 duckgraphlake "$DGL" .agentbus --pg-port 5433
+  mkdir -p .agentbus .mxcli
+  # Single sign-on (mdlsource/30-sso.mdl): the lake is the app's OpenID Connect
+  # issuer and puts it behind https://servicedesk.servicedesk.local:8443/. The
+  # client secret, the OIDC module's encryption key and the sign-in password are
+  # made once, in git-ignored files; the lake gets only their SHA-256.
+  secret() { [ -s ".mxcli/$1" ] || (umask 077; python3 -c "import secrets,string; print(''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range($2)), end='')" > ".mxcli/$1"); }
+  secret lake-oidc.secret 40; secret oidc-encryption.key 32; secret lake-sso.password 16
+  sha() { sha256sum ".mxcli/$1" | cut -d' ' -f1; }
+  cat > .agentbus/server.toml <<TOML
+# Written by tools/start-helpers.sh on every start; edit the script, not this file.
+[landscape]
+domain = "servicedesk.local"
+port = 8443
+
+[[landscape.apps]]
+name = "servicedesk"
+port = 8080
+label = "Service Desk Copilot"
+oidc = { secret_sha256 = "$(sha lake-oidc.secret)", scopes = ["app:ServiceDeskCopilot"] }
+
+# Who can sign in to the app through the lake (all share .mxcli/lake-sso.password).
+[[oidc.users]]
+name = "sam.agent"
+password_sha256 = "$(sha lake-sso.password)"
+claims = { email = "sam.agent@servicedesk.example", name = "Sam Agent", roles = ["SupportAgent"] }
+TOML
+  start 9092 duckgraphlake "$DGL" .agentbus --pg-port 5433 --config .agentbus/server.toml
   # an agent from outside the app on the bus, answering with A2UI (tools/agent-bus/fit_agent.py)
   if ! pgrep -f "tools/agent-bus/fit_agent.py" > /dev/null; then
     (for i in $(seq 1 60); do up 9495 && break; sleep 1; done

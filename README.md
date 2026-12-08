@@ -74,7 +74,7 @@ Each one is optional: without it, that part is skipped and the app still starts.
 To share a preview, run with `--hub https://hub.mxcli.org` instead of `--local` (with `MXCLI_HUB_KEY` set), and leave out `ApplicationRootUrl`, because the hub sets it. While the hub is on, test locally at `http://127.0.0.1:8080`, not `localhost`. Chat streaming fails on `localhost` then; see `FINDINGS.md`.
 
 ```bash
-./mxcli run --local --watch --detach --ensure-db -p ServiceDeskCopilot.mpr --runtime-setting ApplicationRootUrl=http://localhost:8080/ --runtime-setting Kafka.BootstrapServers=127.0.0.1:9092 --constant Encryption.EncryptionKey=@file:.mxcli/encryption.key --constant ServiceDesk.MxGenAIKey=@env:GENAI_TEXT_KEY --constant ServiceDesk.MxGenAIKnowledgeBaseKey=@env:MX_KB_KEY --constant ServiceDesk.MxGenAIEmbeddingsKey=@env:MX_EMBEDDINGS_KEY --constant ServiceDesk.PgVectorPassword=@file:.mxcli/pgvector.password --constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password --constant ServiceDesk.OAuthClientSecret=@file:.mxcli/oauth-client.secret --constant ServiceDesk.OpenRouterApiKey=@env:OPENROUTER_KEY
+./mxcli run --local --watch --detach --ensure-db -p ServiceDeskCopilot.mpr --runtime-setting ApplicationRootUrl=http://localhost:8080/ --runtime-setting Kafka.BootstrapServers=127.0.0.1:9092 --constant Encryption.EncryptionKey=@file:.mxcli/encryption.key --constant ServiceDesk.MxGenAIKey=@env:GENAI_TEXT_KEY --constant ServiceDesk.MxGenAIKnowledgeBaseKey=@env:MX_KB_KEY --constant ServiceDesk.MxGenAIEmbeddingsKey=@env:MX_EMBEDDINGS_KEY --constant ServiceDesk.PgVectorPassword=@file:.mxcli/pgvector.password --constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password --constant ServiceDesk.OAuthClientSecret=@file:.mxcli/oauth-client.secret --constant ServiceDesk.OpenRouterApiKey=@env:OPENROUTER_KEY --constant OIDC.ClientSecret=@file:.mxcli/lake-oidc.secret --constant OIDC.EncryptionKey=@file:.mxcli/oidc-encryption.key
 ```
 
 The MCP server needs `ApplicationRootUrl`, which `run --local` otherwise leaves unset. Without it the app still starts, without the MCP server.
@@ -213,6 +213,42 @@ Run it in the lake's web UI (`http://127.0.0.1:9495/`), over its MCP `sql` tool,
 
 - **The broker setting.** The runtime finds the broker through the custom runtime setting `Kafka.BootstrapServers`, which the run command above passes. MDL cannot store it in a configuration yet (ako/mxcli#2947); in Studio Pro, add it under the configuration's *Custom* tab.
 - **Tests.** `mxcli test` does not pass the setting, so a test runtime publishes nothing and test data stays out of the lake.
+
+## Single sign-on through the data lake
+
+The data lake (duckgraphlake) is also a development identity provider and HTTPS ingress. `tools/start-helpers.sh` writes its configuration to `.agentbus/server.toml`, which sets up two things:
+
+- **The ingress.** The app is served at `https://servicedesk.servicedesk.local:8443/`, with its own host name so its session cookie is not shared with other apps on `localhost`.
+- **The issuer.** An OpenID Connect issuer at `http://127.0.0.1:9495`, with the app as client `servicedesk` and one user, `sam.agent`.
+
+The script also makes three secrets once, in git-ignored files, and gives the lake only their SHA-256:
+
+- `.mxcli/lake-oidc.secret`: the client secret;
+- `.mxcli/oidc-encryption.key`: the OIDC module's encryption key;
+- `.mxcli/lake-sso.password`: the password for `sam.agent`.
+
+To try it:
+
+1. Add the host names once:
+
+   ```bash
+   echo "127.0.0.1 servicedesk.local datalake.servicedesk.local servicedesk.servicedesk.local" | sudo tee -a /etc/hosts
+   ```
+
+2. Start the app with the run command above. It passes the two OIDC secrets.
+3. Open `https://servicedesk.servicedesk.local:8443/`. The certificate comes from the lake's development CA, so trust `.agentbus/.duckgraphlake/tls/ca.pem` once, or accept the warning.
+4. On the login page, click **Sign in with the data lake** and sign in as `sam.agent`.
+
+The first sign-in creates a SupportAgent account named after the user, with the name and email from the lake's claims. `http://localhost:8080` keeps working, with both the password form and the button.
+
+How it is wired:
+
+- **Module.** The app uses the OIDC SSO module (Marketplace 5.0.1, with UserCommons 3.0.0).
+- **Client.** `mdlsource/30-sso.mdl` sets the client constants in both configurations, and `ASU_App` creates the client at startup from the issuer's discovery document.
+- **Callback URL.** With multi-domain support on, the callback is built from the ingress's forwarded headers, so the app needs no `ApplicationRootUrl` change.
+- **Admin.** UserCommons would disable MxAdmin at startup; the script turns that off.
+
+The MCP server's OAuth still uses Keycloak. The lake's issuer has no token introspection endpoint (RFC 7662), which the app's token check calls.
 
 ## Runtime agent on OpenRouter (free models)
 
