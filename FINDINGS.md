@@ -1955,3 +1955,14 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake 7d6f97e (DuckD
   2. Height 182, inseam 84 and Trekking, then "Check my size", sent "Check my frame size with the BikeFitAgent — height: 182; inseam: 84; style: trekking".
   3. The answer (14 s) was the size as a ServiceDeskCard inside an A2UI surface: Frame size L, about 56 cm.
 - **Gates:** widget tests 32/32 (7 new), `check` passes on every script, `exec` a second time writes nothing, `docker check` 0 errors, `test` 67/67, `lint` unchanged (65 warnings).
+
+## duckgraphlake d818eeb as the bus broker
+
+Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckDB 2.0.1), mxcli nightly-20261207-faa12782f, in a fresh container.
+
+- **Drop-in.** Same flags (`.agentbus --pg-port 5433`), same ports. Business Events joined `agent-bus` and its consumer group at once; nothing in the app changed.
+- **`read_topic` on a topic that does not exist yet now fails** ("no topic agent-bus") instead of returning nothing. On a fresh lake the BikeFitAgent died at start. It now reads from offset 0 when the topic is missing, and keeps polling quietly until the first message creates it.
+- **Checked live:**
+  - outside caller → in-app CatalogAgent over MCP (`tools/agent-bus/ask.py`): completed in 6 s;
+  - outside → BikeFitAgent: A2UI `ServiceDeskCard` result;
+  - app → BikeFitAgent → app (`Tool_AgentBus_Ask` from an `mxcli test --local` run on `agent-bus-test`): A2UI answer back, 0.7 s.

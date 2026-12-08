@@ -120,15 +120,19 @@ def main():
     ap.add_argument("--name", default="BikeFitAgent")
     a = ap.parse_args()
 
-    first = mcp(a.mcp, "read_topic", {"topic": a.topic, "limit": 1})
-    nxt = max((p["end"] for p in first.get("partitions", [])), default=0) if isinstance(first, dict) else 0
+    try:
+        first = mcp(a.mcp, "read_topic", {"topic": a.topic, "limit": 1})
+        nxt = max((p["end"] for p in first.get("partitions", [])), default=0) if isinstance(first, dict) else 0
+    except RuntimeError:   # a fresh lake has no topic until the first message: read it from the start
+        nxt = 0
     print(f"{a.name}: listening on {a.topic} from offset {nxt}", flush=True)
     pending = {}
     while True:
         try:
             page = mcp(a.mcp, "read_topic", {"topic": a.topic, "offset": nxt, "limit": 200})
-        except Exception as e:   # broker restarting: try again
-            print(f"{a.name}: {e}", file=sys.stderr, flush=True)
+        except Exception as e:   # broker restarting, or no topic yet: try again
+            if "no topic" not in str(e):
+                print(f"{a.name}: {e}", file=sys.stderr, flush=True)
             time.sleep(5)
             continue
         for m in page.get("messages", []) if isinstance(page, dict) else []:
