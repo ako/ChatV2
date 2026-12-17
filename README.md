@@ -386,7 +386,7 @@ Answers can also hold **A2UI** (Agent-to-User Interface): a ` ```a2ui ` block of
 - **Data binding.** Inputs write to the surface's data model in the browser, and bindings use `{"@path": …}`, relative inside templates.
 - **Buttons.** A button's event is sent as the user's next message: its `userMessage`, or its name, followed by the context values it names. That is how the agent that drew the form hears about it.
 - **Safety.** It is data, never markup: unknown components are left out, every value is shown as text, and media only come from the app itself or `data:` URLs.
-- **Who sends it.** UI comes from agents outside the app: the **BikeFitAgent** (`tools/agent-bus/fit_agent.py`, started by `tools/start-helpers.sh` with the broker) answers over the agent bus with a form, then with the size as a ServiceDeskCard. The SupportAgent copies such blocks into its answer unchanged, and never writes A2UI itself. Try "Which frame size do I need?".
+- **Who sends it.** UI comes from agents outside the app: the **BikeFitAgent** (`tools/agent-bus/fit_agent.py`, started by `tools/start-helpers.sh` with the broker) answers over the agent bus with a form, then with the size as a ServiceDeskCard. The SupportAgent copies such blocks into its answer unchanged, and never writes A2UI itself. Try "Which frame size do I need?". On start, the agent answers any question sent to it in the last five minutes that is still unanswered (`--catch-up`), so a question asked while it starts is not lost.
 
 ## Delivery statistics, charts and product outlines in the chat
 

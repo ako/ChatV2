@@ -15,9 +15,15 @@ chat unchanged and the chat draws:
   the app's own cards through its A2UI catalog (ServiceDeskCard).
 
 No model is involved: the agent is a few rules, so the bus and the A2UI round
-trip can be checked without one. Options: --mcp URL, --topic NAME, --name NAME.
+trip can be checked without one. Options: --mcp URL, --topic NAME, --name NAME,
+--catch-up SECONDS.
+
+On start it reads the topic back and answers the tasks sent to it while it was
+not running (at most --catch-up seconds old), so a question asked while the
+agent starts is not lost.
 """
 import argparse, json, re, sys, time, urllib.request, uuid
+from datetime import datetime
 
 PART = 200
 BASIC = "https://a2ui.org/specification/v1_0/basic_catalog.json"
@@ -113,44 +119,103 @@ def produce_result(a, task, ctx, to, text):
     mcp(a.mcp, "produce", {"topic": a.topic, "messages": msgs})
 
 
+def parse_ts(t):
+    try:
+        return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+class Bus:
+    """Reads the topic in order and joins each task's parts."""
+
+    def __init__(self, a):
+        self.a, self.pending, self.answered = a, {}, set()
+
+    def page(self, offset):
+        page = mcp(self.a.mcp, "read_topic", {"topic": self.a.topic, "offset": offset, "limit": 200})
+        return page.get("messages", []) if isinstance(page, dict) else []
+
+    def tasks(self, messages):
+        """Yields (task id, message, question, timestamp) for each complete task to this agent,
+        and records which tasks this agent has answered."""
+        for m in messages:
+            try:
+                v = json.loads(m["value"])
+            except (ValueError, TypeError):
+                continue
+            if v.get("Kind") == "result" and v.get("FromAgent") == self.a.name:
+                self.answered.add(v.get("TaskId"))
+            if v.get("Kind") != "task" or v.get("ToAgent") != self.a.name:
+                continue
+            got = self.pending.setdefault(v["TaskId"], {})
+            got[v.get("Part", 1)] = v
+            if len(got) < v.get("Parts", 1):
+                continue
+            question = "".join(got[k]["Text"] for k in sorted(got))
+            del self.pending[v["TaskId"]]
+            yield v["TaskId"], v, question, parse_ts(m.get("timestamp"))
+
+
+
+def handle(a, v, question):
+    print(f"{a.name}: task {v['TaskId']} from {v['FromAgent']}: {question[:80]}", flush=True)
+    produce_result(a, v["TaskId"], v.get("ContextId") or v["TaskId"], v["FromAgent"], answer(question))
+
+
+def catch_up(a, bus):
+    """Answers the tasks sent to this agent while it was not running: reads the topic from its
+    start up to its current end, and answers each task to this agent that has no result from it
+    and is at most --catch-up seconds old (older ones: the asker has given up). Returns the offset
+    to go on from. Without this, a task sent while the agent starts would never be answered."""
+    first = mcp(a.mcp, "read_topic", {"topic": a.topic, "limit": 1})
+    parts = first.get("partitions", []) if isinstance(first, dict) else []
+    start = min((p.get("log_start", 0) for p in parts), default=0)
+    end = max((p["end"] for p in parts), default=0)
+    found, nxt = [], start
+    while nxt < end:
+        messages = bus.page(nxt)
+        if not messages:
+            break
+        nxt = max(m["offset"] for m in messages) + 1
+        found += list(bus.tasks(messages))
+    now = time.time()
+    for task, v, question, ts in found:
+        if task not in bus.answered and (ts is None or now - ts <= a.catch_up):
+            handle(a, v, question)
+            bus.answered.add(task)
+    return max(nxt, end)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mcp", default="http://127.0.0.1:9495/mcp")
     ap.add_argument("--topic", default="agent-bus")
     ap.add_argument("--name", default="BikeFitAgent")
+    ap.add_argument("--catch-up", type=int, default=300,
+                    help="on start, answer unanswered tasks up to this many seconds old (default 300)")
     a = ap.parse_args()
 
+    bus = Bus(a)
     try:
-        first = mcp(a.mcp, "read_topic", {"topic": a.topic, "limit": 1})
-        nxt = max((p["end"] for p in first.get("partitions", [])), default=0) if isinstance(first, dict) else 0
+        nxt = catch_up(a, bus)
     except RuntimeError:   # a fresh lake has no topic until the first message: read it from the start
         nxt = 0
     print(f"{a.name}: listening on {a.topic} from offset {nxt}", flush=True)
-    pending = {}
     while True:
         try:
-            page = mcp(a.mcp, "read_topic", {"topic": a.topic, "offset": nxt, "limit": 200})
+            messages = bus.page(nxt)
         except Exception as e:   # broker restarting, or no topic yet: try again
             if "no topic" not in str(e):
                 print(f"{a.name}: {e}", file=sys.stderr, flush=True)
             time.sleep(5)
             continue
-        for m in page.get("messages", []) if isinstance(page, dict) else []:
-            nxt = max(nxt, m["offset"] + 1)
-            try:
-                v = json.loads(m["value"])
-            except (ValueError, TypeError):
-                continue
-            if v.get("Kind") != "task" or v.get("ToAgent") != a.name:
-                continue
-            got = pending.setdefault(v["TaskId"], {})
-            got[v.get("Part", 1)] = v
-            if len(got) < v.get("Parts", 1):
-                continue
-            question = "".join(got[k]["Text"] for k in sorted(got))
-            del pending[v["TaskId"]]
-            print(f"{a.name}: task {v['TaskId']} from {v['FromAgent']}: {question[:80]}", flush=True)
-            produce_result(a, v["TaskId"], v.get("ContextId") or v["TaskId"], v["FromAgent"], answer(question))
+        if messages:
+            nxt = max(nxt, max(m["offset"] for m in messages) + 1)
+        for task, v, question, _ in bus.tasks(messages):
+            if task not in bus.answered:
+                handle(a, v, question)
+                bus.answered.add(task)
         time.sleep(1.5)
 
 
