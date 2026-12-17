@@ -6,10 +6,12 @@
   "features": {
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
-  "forwardPorts": [8080, 8090, 5432],
+  "forwardPorts": [8080, 8090, 5432, 8443, 9495],
   "portsAttributes": {
     "8080-8099": { "onAutoForward": "silent" },
-    "5432-5499": { "onAutoForward": "silent" }
+    "5432-5499": { "onAutoForward": "silent" },
+    "8443": { "label": "HTTPS ingress (*.servicedesk.local)", "onAutoForward": "silent", "requireLocalPort": true },
+    "9495": { "label": "Data lake UI and sign-in", "onAutoForward": "silent", "requireLocalPort": true }
   },
   "containerEnv": {
     "PLAYWRIGHT_CLI_SESSION": "mendix-app"

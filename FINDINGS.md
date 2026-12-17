@@ -2001,3 +2001,13 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
 - **Board view:** a card that sets no `label` shows its id as the label, so the waiting answer card has an explicit `waiting` label. The same agent card id appears in every swimlane that names it, which is how one agent card is shared by several askers.
 - **Verified in Chromium** at 1440 px wide: every panel renders with data, with no page or console errors. Each panel query, including the board's links and groups, also ran on its own through MCP `sql`.
 - **No mxcli gates:** this change touches no MDL and no model, only a lake dashboard file, start-helpers, the README and this file.
+
+## The app's host name is frontend.servicedesk.local
+
+- **Renamed** from `servicedesk.servicedesk.local`, to match the hosts file on the laptop (`servicedesk.local`, `datalake.`, `frontend.`). The name in the lake's `[[landscape.apps]]` gives the host name. It is taken to be the OIDC client id as well, because the entry has no other id field, so `OIDC.ClientID` is now `frontend` too.
+- **Not verified against the lake:** duckgraphlake was not available in this container. Still to check on it: that the client id follows the app's name, that its certificate covers the new host name, and the full sign-in.
+- **The app's side, measured** with a stand-in HTTPS proxy on 8443 and a stub discovery document on 9495: the client was created as `lake` / `frontend`, and "Sign in with the data lake" in Chromium went to `/oidc/authorize` with `client_id=frontend` and `redirect_uri=https://frontend.servicedesk.local:8443/oauth/v2/callback`.
+- **Existing databases follow at the next start:** `OIDC.SUB_ClientCreation` finds the client by alias (`lake`) and updates it.
+- **The devcontainer did not forward 8443 or 9495** explicitly. The browser on the laptop needs both, on the same port numbers: the ingress, and the issuer's sign-in page.
+- **The devcontainer cannot boot the app:** its Dockerfile installs JDK 21, and the project needs 25 (`run --local`: "JDK 25 not found"). Not changed here; measured with a temporary Temurin 25.
+- **Gates:** `check` passes and a second `exec` writes nothing. `lint` 1 error, 118 warnings and `report` 13/100, both the same as on an unmodified copy of main with the same rules. docker check 0 errors. `test` 66/67: "A known order becomes an order card with its tracking scans" fails, and fails the same way on that copy; the carrier helper was not running in either run.

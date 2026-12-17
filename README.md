@@ -228,8 +228,8 @@ The bus panels read the topic's own table, `"local__agent-bus"`. The lake also m
 
 The data lake (duckgraphlake) is also a development identity provider and HTTPS ingress. `tools/start-helpers.sh` writes its configuration to `.agentbus/server.toml`, which sets up two things:
 
-- **The ingress.** The app is served at `https://servicedesk.servicedesk.local:8443/`, with its own host name so its session cookie is not shared with other apps on `localhost`.
-- **The issuer.** An OpenID Connect issuer at `http://127.0.0.1:9495`, with the app as client `servicedesk` and one user, `sam.agent`.
+- **The ingress.** The app is served at `https://frontend.servicedesk.local:8443/`, with its own host name so its session cookie is not shared with other apps on `localhost`.
+- **The issuer.** An OpenID Connect issuer at `http://127.0.0.1:9495`, with the app as client `frontend` (its name in the lake's `[landscape]`) and one user, `sam.agent`.
 
 The script also makes three secrets once, in git-ignored files, and gives the lake only their SHA-256:
 
@@ -239,20 +239,29 @@ The script also makes three secrets once, in git-ignored files, and gives the la
 
 To try it:
 
-1. Add the host names once:
+1. Add the host names once, on the machine your browser runs on (for a devcontainer that is the laptop, not the container):
 
-   ```bash
-   echo "127.0.0.1 servicedesk.local datalake.servicedesk.local servicedesk.servicedesk.local" | sudo tee -a /etc/hosts
+   ```
+   127.0.0.1       servicedesk.local
+   127.0.0.1       datalake.servicedesk.local
+   127.0.0.1       frontend.servicedesk.local
    ```
 
-2. Start the app with the run command above. It passes the two OIDC secrets.
-3. Open `https://servicedesk.servicedesk.local:8443/`. The certificate comes from the lake's development CA, so trust `.agentbus/.duckgraphlake/tls/ca.pem` once, or accept the warning.
+2. Start the helpers (`tools/start-helpers.sh`) and then the app with the run command above. It passes the two OIDC secrets.
+3. Trust the lake's development CA once. The lake makes it on its first start, in the project folder, so on a Mac you can run this from the project folder in a host terminal:
+
+   ```bash
+   security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db .agentbus/.duckgraphlake/tls/ca.pem
+   ```
+
+   Restart the browser afterwards. Deleting `.agentbus/` makes a new CA, which has to be trusted again. Then open `https://frontend.servicedesk.local:8443/`.
 4. On the login page, click **Sign in with the data lake** and sign in as `sam.agent`.
 
 The first sign-in creates a SupportAgent account named after the user, with the name and email from the lake's claims. `http://localhost:8080` keeps working, with both the password form and the button.
 
 How it is wired:
 
+- **Ports.** The browser needs 8443 (the ingress) and 9495 (the sign-in page). The devcontainer forwards both, on the same port numbers.
 - **Module.** The app uses the OIDC SSO module (Marketplace 5.0.1, with UserCommons 3.0.0).
 - **Client.** `mdlsource/30-sso.mdl` sets the client constants in both configurations, and `ASU_App` creates the client at startup from the issuer's discovery document.
 - **Callback URL.** With multi-domain support on, the callback is built from the ingress's forwarded headers, so the app needs no `ApplicationRootUrl` change.

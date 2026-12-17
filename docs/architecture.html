@@ -298,7 +298,7 @@
     <div class="card"><span class="tag t-lake">Sign-in</span>
       <h3>Single sign-on through the lake</h3>
       <ol class="steps">
-        <li>The browser opens <code>https://servicedesk.servicedesk.local:8443/</code>; the lake's ingress forwards to <code>:8080</code> with forwarded headers.</li>
+        <li>The browser opens <code>https://frontend.servicedesk.local:8443/</code>; the lake's ingress forwards to <code>:8080</code> with forwarded headers.</li>
         <li>"Sign in with the data lake" starts OIDC SSO; the module builds the callback from the forwarded host.</li>
         <li>The user signs in on the lake's issuer (<code>:9495/oidc/authorize</code>) and returns with a code (PKCE).</li>
         <li>The first sign-in creates a SupportAgent account with name and email from the claims. Password sign-in on <code>localhost:8080</code> keeps working.</li>
@@ -311,7 +311,7 @@
     <div class="card"><span class="tag t-lake">Broker</span><h3>Kafka for the agent bus</h3><p>Business Events connect with <code>BusinessEvents.ServerUrl</code> 127.0.0.1:9092, channel <code>agent-bus</code>, blank broker space. Tests use their own topic (<code>agent-bus-test</code>) and consumer group.</p></div>
     <div class="card"><span class="tag t-lake">Data</span><h3>Change history and graph</h3><p>Entity CDC needs the custom runtime setting <code>Kafka.BootstrapServers</code>, passed on the run command (MDL cannot store it yet, ako/mxcli#2947). Test runtimes don't get it, so test data stays out.</p></div>
     <div class="card"><span class="tag t-lake">Insight</span><h3>Dashboard</h3><p><code>tools/lake/dashboards/servicedesk.json</code>, loaded on start: agent bus figures, a board tracing each task from question to agent to answer, tickets, revenue and the change stream.</p></div>
-    <div class="card"><span class="tag t-lake">Access</span><h3>Ingress and identity</h3><p>A development HTTPS ingress for <code>*.servicedesk.local</code> and an OIDC issuer with the app as client <code>servicedesk</code>. Secrets live in git-ignored files; the lake gets their SHA-256.</p></div>
+    <div class="card"><span class="tag t-lake">Access</span><h3>Ingress and identity</h3><p>A development HTTPS ingress for <code>*.servicedesk.local</code> and an OIDC issuer with the app as client <code>frontend</code>. Secrets live in git-ignored files; the lake gets their SHA-256.</p></div>
   </div>
 
   <h2 id="security">Security</h2>

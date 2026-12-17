@@ -25,7 +25,7 @@ DGL="${DUCKGRAPHLAKE:-/opt/duckgraphlake/duckgraphlake}"
 if [ -x "$DGL" ]; then
   mkdir -p .agentbus .mxcli
   # Single sign-on (mdlsource/30-sso.mdl): the lake is the app's OpenID Connect
-  # issuer and puts it behind https://servicedesk.servicedesk.local:8443/. The
+  # issuer and puts it behind https://frontend.servicedesk.local:8443/. The
   # client secret, the OIDC module's encryption key and the sign-in password are
   # made once, in git-ignored files; the lake gets only their SHA-256.
   secret() { [ -s ".mxcli/$1" ] || (umask 077; python3 -c "import secrets,string; print(''.join(secrets.choice(string.ascii_letters+string.digits) for _ in range($2)), end='')" > ".mxcli/$1"); }
@@ -37,8 +37,10 @@ if [ -x "$DGL" ]; then
 domain = "servicedesk.local"
 port = 8443
 
+# name is both the host name (frontend.<domain>) and the app's OIDC client id
+# (OIDC.ClientID in mdlsource/30-sso.mdl); change them together.
 [[landscape.apps]]
-name = "servicedesk"
+name = "frontend"
 port = 8080
 label = "Service Desk Copilot"
 oidc = { secret_sha256 = "$(sha lake-oidc.secret)", scopes = ["app:ServiceDeskCopilot"] }
