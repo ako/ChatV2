@@ -2013,3 +2013,13 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
 - **The devcontainer did not forward 8443 or 9495** explicitly. The browser on the laptop needs both, on the same port numbers: the ingress, and the issuer's sign-in page.
 - **The devcontainer could not boot the app** (fixed): its Dockerfile installed JDK 21, and the project needs 25 (`run --local`: "JDK 25 not found"). It now installs `temurin-25-jdk`. The image was built on arm64, and `java` and the carrier server ran in it as `vscode`; the app itself was booted with the same JDK version outside that image.
 - **Gates:** `check` passes and a second `exec` writes nothing. `lint` 1 error, 118 warnings and `report` 13/100, both the same as on an unmodified copy of main with the same rules. docker check 0 errors. `test` 66/67: "A known order becomes an order card with its tracking scans" fails, and fails the same way on that copy; the carrier helper was not running in either run. With the carrier running from the new image: 67/67.
+
+## PgVector in the devcontainer (2026-12-17)
+
+- **The README's `postgresql-16-pgvector` does not fit the devcontainer.** It runs Debian 12's PostgreSQL 15.20, and Debian 12 has no pgvector package.
+- **PGDG's `postgresql-15-pgvector` did not install beside Debian's server:** apt rejected its `postgresql-15 (>> 15.20)` dependency and would only install it with PGDG's server build.
+- **What worked:** `postgresql-server-dev-15` from Debian, then pgvector v0.8.7 built from source with `make OPTFLAGS="" with_llvm=no` and `make install`. The server was not restarted.
+- `create extension vector` needs the `postgres` superuser; the `mendix` role is refused.
+- It is not in the Dockerfile, so a container rebuild loses it.
+
+Verified: a `vector` distance query runs in `servicedesk_vectors`, `servicedesk_reader` can log in, and the app starts without errors. Loading the policy documents was not tested.
