@@ -56,6 +56,7 @@ begin
   end if;
   $New = call microflow "ServiceDesk"."SUB_Chat_CreateLike" (ChatContext = $ChatContext);
   if $New = empty then
+    show message 'A new chat cannot start: no AI model is set up. Start the app with the GenAI keys (see the README); the app log has the details.' type Error;
     return;
   end if;
   show page "ServiceDesk"."Chat_WithHistory" (ChatContext = $New);
@@ -98,6 +99,7 @@ folder 'Chat'
 begin
   $ChatContext = call microflow "ServiceDesk"."SUB_SupportChat_GetOrCreate" ();
   if $ChatContext = empty then
+    show message 'The assistant cannot start: no AI model is set up. Start the app with the GenAI keys (see the README); the app log has the details.' type Error;
     return;
   end if;
   show page "ServiceDesk"."Chat_WithHistory" (ChatContext = $ChatContext);
@@ -109,6 +111,7 @@ folder 'Runtime agent'
 begin
   $ChatContext = call microflow "ServiceDesk"."SUB_RuntimeChat_GetOrCreate" ();
   if $ChatContext = empty then
+    show message 'The OpenRouter assistant cannot start: no AI model is set up. Start the app with the GenAI keys (see the README); the app log has the details.' type Error;
     return;
   end if;
   show page "ServiceDesk"."Chat_WithHistory" (ChatContext = $ChatContext);

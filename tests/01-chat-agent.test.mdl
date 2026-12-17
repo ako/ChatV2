@@ -85,3 +85,18 @@ retrieve $Order from ServiceDesk.Order where [OrderNumber = 'SO-10012'] first;
 retrieve $Refund from ServiceDesk.RefundRequest where [ServiceDesk.RefundRequest_Order = $Order] first;
 declare $Status String = getKey($Refund/Status);
 /
+
+/**
+ * @test A failed chat call with no error text points to the app log
+ * @expect $Reason = 'The model call failed: The app log has the details.'
+ */
+$Reason = call microflow ServiceDesk.SUB_Chat_ErrorReason(Prefix = 'The model call failed:', Detail = empty);
+/
+
+/**
+ * @test A long error text is cut to 300 characters in the chat
+ * @expect length($Reason) = 303
+ */
+declare $Long String = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+$Reason = call microflow ServiceDesk.SUB_Chat_ErrorReason(Prefix = 'E', Detail = $Long);
+/
