@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ServiceDesk Copilot Architecture</title>
+<style>
+  :root {
+    --bg: #f6f7f5; --card: #ffffff; --ink: #1b2a33; --muted: #5f6d76; --line: #d3d8d1;
+    --accent: #2a62c9; --accent-tint: #e8eefa; --amber: #b47f00; --amber-tint: #fbf1d6;
+    --green: #2f7d4f; --green-tint: #e3f2e8; --violet: #6b4fb8; --violet-tint: #efeafa;
+    --grey-tint: #eef0ec; --code: #eef1f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11161a; --card: #192026; --ink: #e4e9ec; --muted: #98a6ae; --line: #2f3a42;
+      --accent: #7aa2f0; --accent-tint: #1d2a40; --amber: #e8b84a; --amber-tint: #3a2f14;
+      --green: #6cc492; --green-tint: #17301f; --violet: #b29cf0; --violet-tint: #2a2240;
+      --grey-tint: #222b31; --code: #222b31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #11161a; --card: #192026; --ink: #e4e9ec; --muted: #98a6ae; --line: #2f3a42;
+    --accent: #7aa2f0; --accent-tint: #1d2a40; --amber: #e8b84a; --amber-tint: #3a2f14;
+    --green: #6cc492; --green-tint: #17301f; --violet: #b29cf0; --violet-tint: #2a2240;
+    --grey-tint: #222b31; --code: #222b31;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { font-size: 2.1rem; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.01em; }
+  h2 { font-size: 1.35rem; margin: 56px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 0 0 6px; }
+  p { margin: 0 0 12px; }
+  .lede { color: var(--muted); font-size: 1.08rem; max-width: 760px; }
+  .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 24px; }
+  code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code);
+    padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 8px; }
+  nav a { font-size: 0.88rem; color: var(--accent); text-decoration: none; padding: 4px 10px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+  nav a:hover { border-color: var(--accent); }
+  .figure { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+    margin: 16px 0; overflow-x: auto; }
+  .figure svg { display: block; width: 100%; min-width: 760px; height: auto; }
+  .caption { color: var(--muted); font-size: 0.88rem; margin-top: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card ul { margin: 6px 0 0; padding-left: 18px; }
+  .card li { margin: 3px 0; }
+  .tag { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 999px; margin-bottom: 8px; }
+  .t-app { background: var(--accent-tint); color: var(--accent); }
+  .t-ai { background: var(--violet-tint); color: var(--violet); }
+  .t-lake { background: var(--green-tint); color: var(--green); }
+  .t-ext { background: var(--amber-tint); color: var(--amber); }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; overflow: hidden; font-size: 0.93rem; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--grey-tint); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .table-wrap { overflow-x: auto; margin-top: 12px; }
+  ol.steps { margin: 8px 0 0; padding-left: 22px; }
+  ol.steps li { margin: 5px 0; }
+  .flows { display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); gap: 14px; margin-top: 14px; }
+  @media (max-width: 560px) { .flows { grid-template-columns: 1fr; } h1 { font-size: 1.7rem; } }
+  .note { border-left: 3px solid var(--amber); background: var(--amber-tint); padding: 10px 14px; border-radius: 0 8px 8px 0;
+    margin: 14px 0; font-size: 0.93rem; }
+  /* diagram */
+  .d-box { fill: var(--card); stroke: var(--line); stroke-width: 1.2; }
+  .d-app { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.4; }
+  .d-ai { fill: var(--violet-tint); stroke: var(--violet); stroke-width: 1.2; }
+  .d-lake { fill: var(--green-tint); stroke: var(--green); stroke-width: 1.4; }
+  .d-ext { fill: var(--amber-tint); stroke: var(--amber); stroke-width: 1.2; }
+  .d-db { fill: var(--grey-tint); stroke: var(--muted); stroke-width: 1.2; }
+  .d-zone { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 5 5; }
+  .d-t { fill: var(--ink); font: 600 13px system-ui, sans-serif; }
+  .d-s { fill: var(--muted); font: 11.5px system-ui, sans-serif; }
+  .d-z { fill: var(--muted); font: 600 11px system-ui, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; }
+  .d-l { stroke: var(--muted); stroke-width: 1.3; fill: none; }
+  .d-la { stroke: var(--accent); stroke-width: 1.5; fill: none; }
+  .d-lg { stroke: var(--green); stroke-width: 1.5; fill: none; }
+  .d-lab { fill: var(--muted); font: 11px system-ui, sans-serif; }
+  .ah { fill: var(--muted); } .ah-a { fill: var(--accent); } .ah-g { fill: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ServiceDesk Copilot architecture</h1>
+  <p class="lede">A Mendix 11.16.1 demo app for a bike shop's service desk. Customers and staff chat with AI agents that look up orders, tickets and products, answer from policies, and act after a person approves. The app publishes its tools over MCP, talks to agents outside it over a Kafka agent bus, and streams its data to a local data lake.</p>
+  <p class="meta">State of the <code>main</code> branch, December 2026. The model is built with mxcli from the MDL scripts in <code>mdlsource/</code>. Details and run commands: <code>README.md</code>; measurements and surprises: <code>FINDINGS.md</code>.</p>
+
+  <nav>
+    <a href="#system">System</a><a href="#app">Inside the app</a><a href="#agents">Agents</a>
+    <a href="#flows">Key flows</a><a href="#lake">Data lake</a><a href="#security">Security</a>
+    <a href="#ports">Ports</a><a href="#build">Build and test</a><a href="#map">Where things live</a>
+  </nav>
+
+  <h2 id="system">The system at a glance</h2>
+  <p>One Mendix runtime holds the app, its agents and an in-process DuckDB. Everything else around it is a separate process: model providers in the cloud, and local helpers that stand in for real services.</p>
+  <div class="figure">
+    <svg viewBox="0 0 1080 640" role="img" aria-labelledby="sysTitle">
+      <title id="sysTitle">System context: users, the Mendix runtime, its databases, AI providers, local helpers and the data lake</title>
+      <defs>
+        <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+        <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-a"/></marker>
+        <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-g"/></marker>
+      </defs>
+
+      <!-- people -->
+      <text x="20" y="28" class="d-z">People and clients</text>
+      <rect x="20" y="40" width="190" height="62" rx="10" class="d-box"/>
+      <text x="34" y="66" class="d-t">Browser</text>
+      <text x="34" y="86" class="d-s">customers, staff, admins</text>
+      <rect x="20" y="150" width="190" height="62" rx="10" class="d-lake"/>
+      <text x="34" y="176" class="d-t">HTTPS ingress :8443</text>
+      <text x="34" y="196" class="d-s">*.servicedesk.local (lake)</text>
+      <rect x="20" y="272" width="190" height="62" rx="10" class="d-box"/>
+      <text x="34" y="298" class="d-t">MCP clients</text>
+      <text x="34" y="318" class="d-s">Claude Code, other agents</text>
+
+      <!-- runtime zone -->
+      <rect x="262" y="30" width="470" height="430" rx="14" class="d-zone"/>
+      <text x="280" y="54" class="d-z">Mendix runtime :8080</text>
+      <rect x="280" y="66" width="434" height="74" rx="10" class="d-app"/>
+      <text x="296" y="92" class="d-t">Pages and custom widgets</text>
+      <text x="296" y="112" class="d-s">Chat (ChatRichText, ChatCompanion): cards, A2UI, maps, 3D</text>
+      <text x="296" y="128" class="d-s">Product explorer (GraphExplorer), dashboards, task inbox</text>
+
+      <rect x="280" y="152" width="210" height="108" rx="10" class="d-ai"/>
+      <text x="296" y="178" class="d-t">Agents (Agents Kit 2)</text>
+      <text x="296" y="198" class="d-s">SupportAgent · runtime agent</text>
+      <text x="296" y="214" class="d-s">Catalog · Triage · Document</text>
+      <text x="296" y="230" class="d-s">Return eligibility · Return reply</text>
+      <text x="296" y="246" class="d-s">Wiki curator</text>
+
+      <rect x="504" y="152" width="210" height="108" rx="10" class="d-app"/>
+      <text x="520" y="178" class="d-t">Domain logic</text>
+      <text x="520" y="198" class="d-s">Tool_* microflows (tools)</text>
+      <text x="520" y="214" class="d-s">Workflows: tickets, returns, wiki</text>
+      <text x="520" y="230" class="d-s">REST APIs for widgets</text>
+      <text x="520" y="246" class="d-s">Scheduled events, task queues</text>
+
+      <rect x="280" y="272" width="210" height="76" rx="10" class="d-app"/>
+      <text x="296" y="298" class="d-t">MCP servers</text>
+      <text x="296" y="318" class="d-s">/servicedesk/mcp (app accounts)</text>
+      <text x="296" y="334" class="d-s">/servicedesk-oauth/mcp (OAuth)</text>
+
+      <rect x="504" y="272" width="210" height="76" rx="10" class="d-app"/>
+      <text x="520" y="298" class="d-t">DuckDB in-process</text>
+      <text x="520" y="318" class="d-s">SPARQL over the product graph,</text>
+      <text x="520" y="334" class="d-s">attaching the app DB read-only</text>
+
+      <rect x="280" y="360" width="434" height="84" rx="10" class="d-app"/>
+      <text x="296" y="386" class="d-t">Business Events and entity CDC</text>
+      <text x="296" y="406" class="d-s">AgentMessage on topic agent-bus (A2A-shaped tasks and results)</text>
+      <text x="296" y="422" class="d-s">ServiceDeskCDC: Customer, Order, Ticket, RefundRequest, Product</text>
+      <text x="296" y="438" class="d-s">OIDC SSO module (sign-in through the lake)</text>
+
+      <!-- databases -->
+      <text x="262" y="492" class="d-z">PostgreSQL 16 :5432</text>
+      <rect x="262" y="504" width="225" height="62" rx="10" class="d-db"/>
+      <text x="278" y="530" class="d-t">servicedeskcopilot</text>
+      <text x="278" y="550" class="d-s">the app's data, wiki full-text index</text>
+      <rect x="507" y="504" width="225" height="62" rx="10" class="d-db"/>
+      <text x="523" y="530" class="d-t">servicedesk_vectors</text>
+      <text x="523" y="550" class="d-s">pgvector knowledge base</text>
+
+      <!-- cloud / external -->
+      <text x="790" y="28" class="d-z">Cloud model providers</text>
+      <rect x="790" y="40" width="270" height="62" rx="10" class="d-ext"/>
+      <text x="806" y="66" class="d-t">Mendix Cloud GenAI</text>
+      <text x="806" y="86" class="d-s">text model, knowledge base, embeddings</text>
+      <rect x="790" y="114" width="270" height="52" rx="10" class="d-ext"/>
+      <text x="806" y="138" class="d-t">OpenRouter</text>
+      <text x="806" y="156" class="d-s">free models for the runtime agent</text>
+
+      <text x="790" y="198" class="d-z">Local helpers</text>
+      <rect x="790" y="210" width="270" height="52" rx="10" class="d-ext"/>
+      <text x="806" y="234" class="d-t">Carrier :8765</text>
+      <text x="806" y="252" class="d-s">parcel tracking over MCP and REST</text>
+      <rect x="790" y="272" width="270" height="52" rx="10" class="d-ext"/>
+      <text x="806" y="296" class="d-t">Keycloak :8280</text>
+      <text x="806" y="314" class="d-s">OAuth issuer for the OAuth MCP server</text>
+
+      <rect x="790" y="356" width="270" height="148" rx="10" class="d-lake"/>
+      <text x="806" y="382" class="d-t">duckgraphlake (data lake)</text>
+      <text x="806" y="402" class="d-s">Kafka :9092 · agent bus and CDC topics</text>
+      <text x="806" y="418" class="d-s">Iceberg tables, current and history views</text>
+      <text x="806" y="434" class="d-s">SQL :5433 · SPARQL, OData, MCP :9495</text>
+      <text x="806" y="450" class="d-s">dashboards · OIDC issuer · ingress :8443</text>
+      <rect x="806" y="462" width="238" height="30" rx="7" class="d-box"/>
+      <text x="818" y="482" class="d-s">BikeFitAgent (Python, via the lake's MCP)</text>
+
+      <!-- lines -->
+      <path d="M210,71 H278" class="d-la" marker-end="url(#aa)"/>
+      <text x="222" y="64" class="d-lab">localhost</text>
+      <path d="M115,102 V148" class="d-lg" marker-end="url(#ag)"/>
+      <text x="122" y="130" class="d-lab">or https</text>
+      <path d="M210,181 H244 V120 H278" class="d-lg" marker-end="url(#ag)"/>
+      <path d="M210,303 H278" class="d-la" marker-end="url(#aa)"/>
+      <path d="M714,196 H752 V71 H788" class="d-l" marker-end="url(#a)"/>
+      <path d="M714,206 H760 V140 H788" class="d-l" marker-end="url(#a)"/>
+      <path d="M714,220 H770 V236 H788" class="d-l" marker-end="url(#a)"/>
+      <text x="740" y="232" class="d-lab">MCP</text>
+      <path d="M470,348 V354 H778 V298 H788" class="d-l" marker-end="url(#a)"/>
+      <text x="742" y="350" class="d-lab">tokens</text>
+      <path d="M714,402 H788" class="d-lg" marker-start="url(#ag)" marker-end="url(#ag)"/>
+      <text x="726" y="396" class="d-lab">Kafka</text>
+      <path d="M374,446 V502" class="d-l" marker-end="url(#a)"/>
+      <path d="M620,446 V502" class="d-l" marker-end="url(#a)"/>
+    </svg>
+    <p class="caption">Blue: the app. Violet: its agents. Green: the data lake and what goes through it. Amber: services outside the runtime. Arrows are calls; the double arrow is the Kafka connection, which carries messages both ways.</p>
+  </div>
+
+  <h2 id="app">Inside the app</h2>
+  <p>One custom module, <code>ServiceDesk</code>, holds the domain, pages, agents and logic. The Agents Kit modules (GenAI Commons, Agent Commons, Conversational UI, Agent Editor, MxGenAI Connector, OpenAI Connector, PgVector Knowledge Base, MCP Server, MCP Client) do the AI plumbing; Business Events, OIDC SSO and UserCommons come from the Marketplace.</p>
+  <div class="grid">
+    <div class="card"><span class="tag t-app">Domain</span>
+      <h3>What it keeps track of</h3>
+      <ul>
+        <li>Customer → Orders (with OrderLines) → RefundRequest</li>
+        <li>Ticket, linked to a Customer and optionally an Order, with Attachments</li>
+        <li>Product catalog: Product, parts and compatibility, Supplier, KnownIssue and recalls, bill of materials with mount slots</li>
+        <li>Wiki pages and revisions, answer ratings, service appointments, places</li>
+        <li>Agent bus tasks and agent cards</li>
+        <li>View entities for counts (open tickets, refund totals) behind the dashboard</li>
+      </ul></div>
+    <div class="card"><span class="tag t-app">User interface</span>
+      <h3>Pages and widgets</h3>
+      <ul>
+        <li>Chat page in three columns: conversations, the chat, a details panel with cards and metrics</li>
+        <li><b>ChatRichText</b> (React, markdown-it): cards for orders, parcels, products, recalls, tickets, refunds, charts, maps (Leaflet), 3D bikes (three.js), comparisons, and A2UI surfaces</li>
+        <li><b>ChatCompanion</b>: live refresh, voice input, photos, follow-up chips</li>
+        <li><b>GraphExplorer</b>: the product graph as a network, with a 3D view</li>
+        <li>Overviews for tickets, orders, returns, wiki, catalog workspace, agent bus, live chats</li>
+      </ul></div>
+    <div class="card"><span class="tag t-app">Logic</span>
+      <h3>Tools, workflows and APIs</h3>
+      <ul>
+        <li><b>Tools</b> (<code>Tool_*</code> microflows): order and return status, tickets, refunds, delivery statistics, products, wiki, agent bus</li>
+        <li><b>Workflows</b>: <code>WF_TicketHandling</code> (triage → assign → resolve, refund approval), <code>WF_ReturnRequest</code> (AI eligibility, AI reply, human review), <code>WF_WikiReview</code></li>
+        <li><b>REST APIs</b> for the widgets: product graph nodes and 3D models, places, policy citations, appointment slots</li>
+        <li><b>Scheduled</b>: shipment sync and delay notices every 15 minutes, a weekly wiki check</li>
+      </ul></div>
+    <div class="card"><span class="tag t-app">Knowledge</span>
+      <h3>Where answers come from</h3>
+      <ul>
+        <li><b>Wiki</b>: linked markdown pages written by the WikiCuratorAgent, approved by a person; PostgreSQL full-text search</li>
+        <li><b>Vector knowledge bases</b>: Mendix Cloud GenAI (collection <code>policies</code>) and PgVector, loaded from the policy documents</li>
+        <li><b>Product graph</b>: SPARQL over the app's own tables through DuckDB, in three datasets (<code>catalog</code> for the AI, <code>products</code> and <code>app</code> for checked server-side use)</li>
+      </ul></div>
+  </div>
+
+  <h2 id="agents">Agents</h2>
+  <p>Agents are Agent Editor documents in the model (Mendix 11.9+), except the runtime agent, which Agent Commons builds at startup so administrators can change it without a redeploy.</p>
+  <div class="table-wrap"><table>
+    <tr><th>Agent</th><th>Model</th><th>What it does</th><th>Reached by</th></tr>
+    <tr><td>SupportAgent</td><td>Mendix Cloud GenAI</td><td>The customer-facing assistant: orders, parcels, tickets, returns, refunds (after Confirm), products, policies; answers with cards</td><td>Chat "Assistant"; agent bus</td></tr>
+    <tr><td>Support Agent (runtime)</td><td>OpenRouter, free model</td><td>The same job, built in Agent Commons at runtime</td><td>Chat "Assistant (OpenRouter)"</td></tr>
+    <tr><td>CatalogAgent</td><td>Mendix Cloud GenAI</td><td>Products, compatibility, mount points, sizes, known issues</td><td>Agent bus (other agents ask it)</td></tr>
+    <tr><td>TriageAgent</td><td>Mendix Cloud GenAI</td><td>Classifies new tickets (category, priority, summary)</td><td>Ticket workflow; as a tool of the SupportAgent</td></tr>
+    <tr><td>DocumentAgent</td><td>Mendix Cloud GenAI</td><td>Describes uploaded documents and photos</td><td>Attachments; photo checks in the chat</td></tr>
+    <tr><td>ReturnEligibilityAgent, ReturnReplyAgent</td><td>Mendix Cloud GenAI</td><td>Decide whether a return is allowed, and draft the reply</td><td>AI tasks in <code>WF_ReturnRequest</code></td></tr>
+    <tr><td>WikiCuratorAgent</td><td>Mendix Cloud GenAI</td><td>Compiles policy documents into wiki pages and checks the wiki</td><td>Staff action; weekly schedule</td></tr>
+    <tr><td>BikeFitAgent</td><td>none (rules)</td><td>Outside the app: frame size, answered as A2UI forms and cards</td><td>Agent bus, through the lake's MCP tools</td></tr>
+  </table></div>
+
+  <h2 id="flows">Key flows</h2>
+  <div class="flows">
+    <div class="card"><span class="tag t-ai">Chat</span>
+      <h3>A customer asks about an order</h3>
+      <ol class="steps">
+        <li>The chat page sends the message to Conversational UI, which runs the SupportAgent.</li>
+        <li>The agent calls tools: <code>GetOrderStatus</code> (as the signed-in user), the carrier's <code>track_parcel</code> over MCP, the wiki tools for policy.</li>
+        <li>It answers in text with a <code>card</code> block; ChatRichText draws the order card with its tracking route on a map.</li>
+        <li>Anything that changes data (a refund, a return) waits for the user's Confirm; returns continue in <code>WF_ReturnRequest</code>.</li>
+        <li>Traces and token use are stored; the details panel shows cost per question to staff.</li>
+      </ol></div>
+    <div class="card"><span class="tag t-lake">Agent bus</span>
+      <h3>An agent asks another agent</h3>
+      <ol class="steps">
+        <li>The SupportAgent calls the <code>ask_agent</code> tool, which publishes an <code>AgentMessage</code> task (task id, context id, from, to, text in 200-character parts) on topic <code>agent-bus</code>.</li>
+        <li>A local agent (CatalogAgent) is run by the app's consumer; an outside agent (BikeFitAgent) reads the topic through the lake's MCP <code>read_topic</code>.</li>
+        <li>The answer comes back as a <code>result</code> message on the same topic; the app joins its parts and completes the task (at most 90 s wait; a later answer still completes it).</li>
+        <li>An A2UI block in the answer is passed into the chat unchanged; a button in it sends the user's next message back to that agent.</li>
+      </ol>
+      <p class="caption">A2A-shaped messages over Kafka, not the A2A HTTP protocol: no JSON-RPC endpoint and no published agent card URL.</p></div>
+    <div class="card"><span class="tag t-lake">Change data capture</span>
+      <h3>A ticket changes</h3>
+      <ol class="steps">
+        <li>A commit on Customer, Order, Ticket, RefundRequest or Product goes to the CDC outbox.</li>
+        <li>The CDC publisher sends it to <code>cdc.ServiceDeskCopilot.&lt;Entity&gt;.1.local</code> (on first start, a snapshot of every row).</li>
+        <li>The lake writes it to an Iceberg table and updates <code>servicedeskcopilot.&lt;entity&gt;</code> (current state) and <code>…_history</code>, plus a generated graph.</li>
+        <li>SQL, SPARQL, OData, MCP and the lake dashboard read it within seconds; associations arrive as lists of ids.</li>
+      </ol></div>
+    <div class="card"><span class="tag t-lake">Sign-in</span>
+      <h3>Single sign-on through the lake</h3>
+      <ol class="steps">
+        <li>The browser opens <code>https://servicedesk.servicedesk.local:8443/</code>; the lake's ingress forwards to <code>:8080</code> with forwarded headers.</li>
+        <li>"Sign in with the data lake" starts OIDC SSO; the module builds the callback from the forwarded host.</li>
+        <li>The user signs in on the lake's issuer (<code>:9495/oidc/authorize</code>) and returns with a code (PKCE).</li>
+        <li>The first sign-in creates a SupportAgent account with name and email from the claims. Password sign-in on <code>localhost:8080</code> keeps working.</li>
+      </ol></div>
+  </div>
+
+  <h2 id="lake">The data lake</h2>
+  <p><b>duckgraphlake</b> is a single binary (tested with builds d818eeb and 3f2fcc7), started by <code>tools/start-helpers.sh</code> on the git-ignored folder <code>.agentbus/</code>. It has four jobs here:</p>
+  <div class="grid">
+    <div class="card"><span class="tag t-lake">Broker</span><h3>Kafka for the agent bus</h3><p>Business Events connect with <code>BusinessEvents.ServerUrl</code> 127.0.0.1:9092, channel <code>agent-bus</code>, blank broker space. Tests use their own topic (<code>agent-bus-test</code>) and consumer group.</p></div>
+    <div class="card"><span class="tag t-lake">Data</span><h3>Change history and graph</h3><p>Entity CDC needs the custom runtime setting <code>Kafka.BootstrapServers</code>, passed on the run command (MDL cannot store it yet, ako/mxcli#2947). Test runtimes don't get it, so test data stays out.</p></div>
+    <div class="card"><span class="tag t-lake">Insight</span><h3>Dashboard</h3><p><code>tools/lake/dashboards/servicedesk.json</code>, loaded on start: agent bus figures, a board tracing each task from question to agent to answer, tickets, revenue and the change stream.</p></div>
+    <div class="card"><span class="tag t-lake">Access</span><h3>Ingress and identity</h3><p>A development HTTPS ingress for <code>*.servicedesk.local</code> and an OIDC issuer with the app as client <code>servicedesk</code>. Secrets live in git-ignored files; the lake gets their SHA-256.</p></div>
+  </div>
+
+  <h2 id="security">Security</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Where</th><th>How</th></tr>
+    <tr><td>App roles</td><td>Customer (own orders and tickets only), SupportAgent, CatalogManager, Administrator. Entity access with XPath per role; tools run as the signed-in user.</td></tr>
+    <tr><td>Sign-in</td><td>App passwords (demo users), or OIDC SSO through the lake's issuer.</td></tr>
+    <tr><td>MCP servers</td><td><code>/servicedesk/mcp</code>: app account in <code>Username</code>/<code>Password</code> headers. <code>/servicedesk-oauth/mcp</code>: bearer tokens from Keycloak, checked by introspection (scope <code>mcp:tools</code>).</td></tr>
+    <tr><td>AI actions</td><td>Refunds, returns, tickets and wiki edits wait for a person's Confirm or a workflow task. The AI's SPARQL dataset holds no orders or customers.</td></tr>
+    <tr><td>Rendering</td><td>Chat markdown escapes raw HTML; A2UI is data, never markup; media only from the app or <code>data:</code> URLs.</td></tr>
+    <tr><td>Secrets</td><td>Never in the model or git: API keys from environment variables and local secrets from <code>.mxcli/</code> files, passed per run with <code>--constant …=@env:</code> or <code>@file:</code>.</td></tr>
+  </table></div>
+  <div class="note">Everything around the app is a local development setup: plain HTTP on loopback, a development CA for the ingress, a known Keycloak admin, and demo users with published passwords.</div>
+
+  <h2 id="ports">Ports on a development machine</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Port</th><th>What</th><th>Started by</th></tr>
+    <tr><td>8080 / 8090</td><td>Mendix app / its admin API</td><td><code>./mxcli run --local</code> (README "Run it")</td></tr>
+    <tr><td>5432</td><td>PostgreSQL 16 with pgvector</td><td>the system</td></tr>
+    <tr><td>8765</td><td>Carrier (MCP and REST)</td><td><code>tools/start-helpers.sh</code></td></tr>
+    <tr><td>9092</td><td>Kafka (agent bus, CDC)</td><td><code>tools/start-helpers.sh</code> (duckgraphlake)</td></tr>
+    <tr><td>9495</td><td>Lake web UI, MCP, SPARQL, OData, Iceberg, OIDC issuer</td><td>duckgraphlake</td></tr>
+    <tr><td>5433 / 9494</td><td>Lake SQL (PostgreSQL protocol) / Quack</td><td>duckgraphlake</td></tr>
+    <tr><td>8443</td><td>HTTPS ingress for <code>*.servicedesk.local</code></td><td>duckgraphlake <code>[landscape]</code></td></tr>
+    <tr><td>8280</td><td>Keycloak</td><td><code>tools/keycloak/start.sh</code></td></tr>
+  </table></div>
+
+  <h2 id="build">Build and test</h2>
+  <div class="grid">
+    <div class="card"><span class="tag t-app">Model as code</span><h3>MDL scripts</h3><p>The model is written in MDL, one script per concern in <code>mdlsource/</code>, run in file order with <code>./mxcli exec</code>. Every script starts with <code>mdl 1;</code>, and running it twice must change nothing.</p></div>
+    <div class="card"><span class="tag t-app">Gates</span><h3>Definition of done</h3><p><code>check</code> → <code>exec</code> (twice) → <code>lint</code> → <code>report</code> → <code>docker check</code> (mxbuild) → <code>test</code>, in that order, then FINDINGS and a commit.</p></div>
+    <div class="card"><span class="tag t-app">Tests</span><h3>Three layers</h3><p>Microflow tests in <code>tests/</code> (67, run on a scratch database); live tests in <code>tests-live/</code> against the running app (MCP, OAuth, product graph, wiki); widget unit tests in <code>widgets-src/</code>.</p></div>
+    <div class="card"><span class="tag t-ext">Upstream</span><h3>Gaps go to mxcli</h3><p>Anything MDL can't express yet is filed on ako/mxcli and worked around in the README, for example custom runtime settings in a configuration.</p></div>
+  </div>
+
+  <h2 id="map">Where things live</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Path</th><th>Contents</th></tr>
+    <tr><td><code>mdlsource/</code></td><td>The model in MDL: domain, security, demo data and pages (01–04), workflows (05, 18), tools and wiki (06–06c), agents (07, 10), chat (07b, 08, 11b–13, 16b, 22–23), MCP server (09), knowledge base (11), product catalog and graph (14, 17, 19–20, 24–27), agent bus (28), CDC (29), SSO (30), configuration and app shell (98–99)</td></tr>
+    <tr><td><code>javasource/servicedesk/</code></td><td>Java actions: SPARQL graph (DuckDB), product tools, agent bus, wiki search</td></tr>
+    <tr><td><code>widgets-src/</code></td><td>ChatRichText, ChatCompanion, GraphExplorer and the shared 3D bike model</td></tr>
+    <tr><td><code>tools/</code></td><td>start-helpers, carrier MCP server, agent bus scripts and the BikeFitAgent, Keycloak, product catalog generators, lake dashboards</td></tr>
+    <tr><td><code>tests/</code>, <code>tests-live/</code></td><td>Microflow tests; live tests against the running app</td></tr>
+    <tr><td><code>docs/brain/</code></td><td>Project decisions, module notes and the slice plan (<code>./mxcli brain plan</code>)</td></tr>
+    <tr><td><code>README.md</code>, <code>FINDINGS.md</code></td><td>How to run and use everything; what was measured and what surprised</td></tr>
+  </table></div>
+</main>
+</body>
+</html>
