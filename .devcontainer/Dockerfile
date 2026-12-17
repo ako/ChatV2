@@ -1,6 +1,7 @@
 FROM mcr.microsoft.com/devcontainers/base:bookworm
 
-# Install Adoptium JDK 21 (required by MxBuild), Node.js 22, and utility tools.
+# Install Adoptium JDK 25 (the project's Settings > Model > JavaVersion, which
+# 'mxcli run --local' and 'mxcli test --local' insist on), Node.js 22, and utility tools.
 #
 # The postgresql SERVER (not just -client) is required: the standalone runtime
 # 'mxcli run --local' boots needs a real database, and 'mxcli run --local
@@ -14,14 +15,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends wget apt-transp
     curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
-       temurin-21-jdk \
+       temurin-25-jdk \
        nodejs \
        postgresql \
        postgresql-client \
        file \
        kafkacat \
+       python3-pip \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+
+# The Python MCP SDK 2.x, for the demo's carrier server (tools/carrier-mcp/server.py).
+# System-wide, because tools/start-helpers.sh runs it with plain python3; Debian
+# marks its Python as externally managed, hence --break-system-packages.
+RUN pip3 install --no-cache-dir --break-system-packages 'mcp>=2,<3'
 
 # Install playwright-cli plus the bundled Chromium (headless shell).
 # @playwright/cli ships its OWN playwright-core, so browsers must be installed
