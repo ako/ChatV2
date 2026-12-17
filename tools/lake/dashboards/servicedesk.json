@@ -1,0 +1,114 @@
+{
+  "title": "Service Desk Copilot",
+  "description": "The agent bus and the app's data, as the lake receives them: tasks between agents, and every committed change to customers, orders, tickets, refunds and products.",
+  "refresh": 30,
+  "panels": [
+    {
+      "title": "Tasks on the bus",
+      "view": "metric",
+      "lang": "sql",
+      "width": 3,
+      "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect count(*) as tasks from t"
+    },
+    {
+      "title": "Answered",
+      "view": "metric",
+      "lang": "sql",
+      "width": 3,
+      "format": "percent",
+      "note": "Share of tasks with a completed result.",
+      "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect avg(case when status = 'completed' then 1.0 else 0 end) as answered from t"
+    },
+    {
+      "title": "Median answer time (s)",
+      "view": "metric",
+      "lang": "sql",
+      "width": 3,
+      "format": "decimal",
+      "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect median(seconds) as seconds from t where seconds is not null"
+    },
+    {
+      "title": "Open tickets",
+      "view": "metric",
+      "lang": "sql",
+      "width": 3,
+      "query": "select count(*) as open_tickets from servicedeskcopilot.ticket where Status <> 'Resolved'"
+    },
+    {
+      "title": "Who asked whom",
+      "view": "board",
+      "lang": "sql",
+      "width": 12,
+      "height": 520,
+      "note": "Each task on the agent bus, from the question to the agent that took it and its answer; one swimlane per asking agent. Hover a card to see its trace.",
+      "columns": [
+        "Question",
+        "Agent",
+        "Answer"
+      ],
+      "colours": {
+        "completed": "ok",
+        "failed": "bad",
+        "working": "warn",
+        "waiting": "warn"
+      },
+      "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect task || ':q' as id, 'Question' as \"column\", asker as \"group\", left(question, 140) as title,\n  strftime(asked, '%d %b %H:%M') as label, null as status from t\nunion all select agent, 'Agent', asker, agent, count(*) || ' task(s)', null from t group by agent, asker\nunion all select task || ':a', 'Answer', asker, case when answer = '' then 'no answer yet' else left(answer, 140) end,\n  case when seconds is null then 'waiting' else round(seconds, 1) || ' s' end, status from t",
+      "links": {
+        "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect task || ':q' as \"from\", agent as \"to\" from t\nunion all select agent, task || ':a' from t"
+      },
+      "groups": {
+        "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect asker as \"group\", count(*) || ' task(s)' as note,\n  avg(case when status = 'completed' then 1.0 else 0 end) as progress from t group by 1 order by 1"
+      }
+    },
+    {
+      "title": "Answer time per agent (s)",
+      "view": "bar",
+      "lang": "sql",
+      "width": 6,
+      "format": "decimal",
+      "query": "with m as (select warpstream.timestamp as ts, decode(warpstream.value)::json as v from \"local__agent-bus\"),\nmsg as (select ts, v->>'TaskId' as task, v->>'FromAgent' as from_agent, v->>'ToAgent' as to_agent,\n  v->>'Kind' as kind, v->>'Status' as status, (v->>'Part')::int as part, v->>'Text' as text from m),\nq as (select task, min(ts) as asked, any_value(from_agent) as asker, any_value(to_agent) as agent,\n  string_agg(text, '' order by part) as question from msg where kind = 'task' group by task),\nr as (select task, max(ts) as answered, any_value(status) as status,\n  string_agg(text, '' order by part) as answer from msg where kind = 'result' group by task),\nt as (select q.*, r.answered, coalesce(r.status, 'waiting') as status,\n  replace(regexp_replace(coalesce(r.answer, ''), '```a2ui[\\s\\S]*```', '[A2UI card]'), '**', '') as answer,\n  epoch(r.answered) - epoch(q.asked) as seconds from q left join r using (task))\nselect agent, avg(seconds) as seconds from t where seconds is not null group by 1 order by 2 desc",
+      "x": "agent",
+      "y": "seconds"
+    },
+    {
+      "title": "Rows received per entity",
+      "view": "bar",
+      "lang": "sql",
+      "width": 6,
+      "note": "Change events the app published: the start-up snapshot of every row, then one per commit.",
+      "query": "select entity, count(*) as rows from (select 'Customer' as entity, changed_at, change_op from servicedeskcopilot.customer_history union all select 'Order' as entity, changed_at, change_op from servicedeskcopilot.order_history union all select 'Ticket' as entity, changed_at, change_op from servicedeskcopilot.ticket_history union all select 'RefundRequest' as entity, changed_at, change_op from servicedeskcopilot.refundrequest_history union all select 'Product' as entity, changed_at, change_op from servicedeskcopilot.product_history) group by 1 order by 2 desc",
+      "x": "entity",
+      "y": "rows",
+      "highlight": "Ticket"
+    },
+    {
+      "title": "Tickets per status",
+      "view": "bar",
+      "lang": "sql",
+      "width": 6,
+      "query": "select Status as status, count(*) as tickets from servicedeskcopilot.ticket group by 1 order by 2 desc",
+      "x": "status",
+      "y": "tickets",
+      "highlight": "Open"
+    },
+    {
+      "title": "Revenue per customer",
+      "view": "bar",
+      "lang": "sql",
+      "width": 6,
+      "format": "decimal",
+      "note": "Associations arrive as lists of ids, hence list_contains.",
+      "query": "select c.Name as customer, sum(o.TotalAmount) as revenue from servicedeskcopilot.\"order\" o join servicedeskcopilot.customer c on list_contains(o.Order_Customer, c.id) where o.Status <> 'Cancelled' group by 1 order by 2 desc",
+      "x": "customer",
+      "y": "revenue"
+    },
+    {
+      "title": "Latest changes",
+      "view": "table",
+      "lang": "sql",
+      "width": 12,
+      "height": 320,
+      "query": "select changed_at, entity, case change_op when 'c' then 'created' when 'u' then 'updated' when 'd' then 'deleted' else change_op end as change from (select 'Customer' as entity, changed_at, change_op, snapshot from servicedeskcopilot.customer_history union all select 'Order' as entity, changed_at, change_op, snapshot from servicedeskcopilot.order_history union all select 'Ticket' as entity, changed_at, change_op, snapshot from servicedeskcopilot.ticket_history union all select 'RefundRequest' as entity, changed_at, change_op, snapshot from servicedeskcopilot.refundrequest_history union all select 'Product' as entity, changed_at, change_op, snapshot from servicedeskcopilot.product_history) where not coalesce(snapshot, false) order by changed_at desc limit 20"
+    }
+  ]
+}

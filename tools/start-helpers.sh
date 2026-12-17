@@ -56,6 +56,12 @@ TOML
      setsid nohup python3 tools/agent-bus/fit_agent.py > /tmp/servicedesk-fit-agent.log 2>&1 &)
     echo "fit-agent: starting"
   fi
+  # the lake's dashboards (tools/lake/dashboards/<id>.json), loaded once its web port answers
+  (for i in $(seq 1 60); do up 9495 && break; sleep 1; done
+   for f in tools/lake/dashboards/*.json; do
+     curl -s --noproxy '*' -o /dev/null -X PUT -H "Authorization: Bearer duckgraphlake" -H "Content-Type: application/json" \
+       --data-binary "@$f" "http://127.0.0.1:9495/api/dashboards/$(basename "$f" .json)"
+   done) &
 else
   echo "duckgraphlake: not found at $DGL; the agent bus stays off"
 fi

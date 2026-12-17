@@ -186,7 +186,7 @@ Agents ask each other over Kafka, with Mendix Business Events, in the shape of t
 
   It uses the broker's MCP tools `produce` and `read_topic` (at `http://127.0.0.1:9495/mcp`): post a task with the CloudEvents headers, then read the topic for the result.
 - **For staff.** The **Agent bus** page lists every task: who asked whom, the status, and the full question and answer, plus the agent cards.
-- **The broker** is duckgraphlake, a single binary. It speaks Kafka, and keeps every message as a table readable over SQL, SPARQL, OData and MCP (tested with build d818eeb). It also takes the app's entity changes; see "Entity changes in the data lake". It is not in the repository: unpack its release archive to `/opt/duckgraphlake` (or set `DUCKGRAPHLAKE`), and `tools/start-helpers.sh` starts it on `.agentbus/` (git-ignored). Its web UI is at `http://127.0.0.1:9495/`.
+- **The broker** is duckgraphlake, a single binary. It speaks Kafka, and keeps every message as a table readable over SQL, SPARQL, OData and MCP (tested with builds d818eeb and 3f2fcc7). It also takes the app's entity changes; see "Entity changes in the data lake". It is not in the repository: unpack its release archive to `/opt/duckgraphlake` (or set `DUCKGRAPHLAKE`), and `tools/start-helpers.sh` starts it on `.agentbus/` (git-ignored). Its web UI is at `http://127.0.0.1:9495/`.
 - **Configuration.** Both configurations set `BusinessEvents.ServerUrl` 127.0.0.1:9092, a blank `EventBrokerSpace` and `ChannelName` agent-bus. With the space blank, `ChannelName` is the single topic for every message, which lets the app read its own messages.
   - Business Events will not start the app without a `ServerUrl`.
   - With the broker down, the app starts and logs heartbeat errors, and `ask_agent` answers at once that the bus is not reachable.
@@ -213,6 +213,16 @@ Run it in the lake's web UI (`http://127.0.0.1:9495/`), over its MCP `sql` tool,
 
 - **The broker setting.** The runtime finds the broker through the custom runtime setting `Kafka.BootstrapServers`, which the run command above passes. MDL cannot store it in a configuration yet (ako/mxcli#2947); in Studio Pro, add it under the configuration's *Custom* tab.
 - **Tests.** `mxcli test` does not pass the setting, so a test runtime publishes nothing and test data stays out of the lake.
+
+## Lake dashboard
+
+`tools/start-helpers.sh` loads every dashboard in `tools/lake/dashboards/` into the lake when it starts. To see them, open the lake's web UI at `http://127.0.0.1:9495/` and go to Dashboards. **Service Desk Copilot** refreshes every 30 seconds:
+
+- **Agent bus figures:** how many tasks there are, the share answered, the median answer time, and the answer time per agent.
+- **Who asked whom:** a board with one swimlane per asking agent, and the question, the agent that took it and the answer as cards joined by lines. Hovering a card highlights its trace. A task with no result yet shows as *waiting*.
+- **The app's data,** from the change history: open tickets, tickets per status, revenue per customer, rows received per entity, and the latest changes.
+
+The bus panels read the topic's own table, `"local__agent-bus"`. The lake also makes one view per producer (`servicedeskcopilot.agentmessage`, `bikefitagent.agentmessage`, ...), but each holds only the messages from its own source. To change a panel, edit the JSON file and run start-helpers again, or edit the dashboard in the web UI and copy it back to the file with `GET /api/dashboards/servicedesk`.
 
 ## Single sign-on through the data lake
 
