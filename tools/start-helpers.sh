@@ -12,7 +12,8 @@
 # (mdlsource/25-sparql-in-runtime.mdl).
 # Logs go to /tmp/servicedesk-<name>.log. Run from the project root.
 cd "$(dirname "$0")/.." || exit 1
-up() { (echo > "/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+# is something listening on 127.0.0.1:<port>? (/dev/tcp is bash-only; /bin/sh is often dash)
+up() { python3 -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1)" "$1" 2>/dev/null; }
 start() { # port name command...
   port=$1; name=$2; shift 2
   if up "$port"; then echo "$name: already running on $port"; return; fi
