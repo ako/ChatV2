@@ -5,7 +5,7 @@
 #   9495  MCP at :9495/mcp, web UI at :9495)  MCP over every message on the bus)
 #         Not in the repository: set DUCKGRAPHLAKE to the binary (default
 #         /opt/duckgraphlake/duckgraphlake, from the release archive with its
-#         extensions/ folder). Its data folder is .agentbus/ (git-ignored).
+#         extensions/ folder), or put the archive in the project root. Its data folder is .agentbus/ (git-ignored).
 #         With it: the BikeFitAgent, an outside agent on the bus that answers in A2UI.
 # 8443  HTTPS ingress and sign-in           duckgraphlake [landscape] and OIDC issuer
 # The product graph needs no server: the runtime answers SPARQL itself
@@ -22,6 +22,17 @@ start() { # port name command...
 }
 start 8765 carrier python3 tools/carrier-mcp/server.py
 DGL="${DUCKGRAPHLAKE:-/opt/duckgraphlake/duckgraphlake}"
+# Nothing there: a release archive in the project root is unpacked next to itself
+# (both git-ignored), which survives a rebuild of the devcontainer.
+if [ ! -x "$DGL" ] && [ -z "$DUCKGRAPHLAKE" ]; then
+  case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=amd64 ;; esac
+  tgz=$(ls -t duckgraphlake-*-"$(uname -s | tr A-Z a-z)_$arch".tar.gz 2>/dev/null | head -1)
+  if [ -n "$tgz" ]; then
+    dir="${tgz%.tar.gz}"
+    [ -x "$dir/duckgraphlake" ] || tar xzf "$tgz"
+    DGL="$PWD/$dir/duckgraphlake"
+  fi
+fi
 if [ -x "$DGL" ]; then
   mkdir -p .agentbus .mxcli
   # Single sign-on (mdlsource/30-sso.mdl): the lake is the app's OpenID Connect

@@ -46,3 +46,5 @@ __pycache__/
 
 # the agent bus broker's data folder (tools/start-helpers.sh)
 .agentbus/
+# the agent bus broker itself: its release archive and unpacked folder
+/duckgraphlake-*

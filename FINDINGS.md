@@ -2004,9 +2004,11 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
 
 ## The app's host name is frontend.servicedesk.local
 
-- **Renamed** from `servicedesk.servicedesk.local`, to match the hosts file on the laptop (`servicedesk.local`, `datalake.`, `frontend.`). The name in the lake's `[[landscape.apps]]` gives the host name. It is taken to be the OIDC client id as well, because the entry has no other id field, so `OIDC.ClientID` is now `frontend` too.
-- **Not verified against the lake:** duckgraphlake was not available in this container. Still to check on it: that the client id follows the app's name, that its certificate covers the new host name, and the full sign-in.
-- **The app's side, measured** with a stand-in HTTPS proxy on 8443 and a stub discovery document on 9495: the client was created as `lake` / `frontend`, and "Sign in with the data lake" in Chromium went to `/oidc/authorize` with `client_id=frontend` and `redirect_uri=https://frontend.servicedesk.local:8443/oauth/v2/callback`.
+- **Renamed** from `servicedesk.servicedesk.local`, to match the hosts file on the laptop (`servicedesk.local`, `datalake.`, `frontend.`). The name in the lake's `[[landscape.apps]]` gives the host name. It is the OIDC client id as well, so `OIDC.ClientID` is now `frontend` too.
+- **Verified on the lake** (3f2fcc7, linux_arm64): `help landscape` says the app's `name` is the host name label and the OIDC client id. The server certificate names `servicedesk.local` and `*.servicedesk.local`, and curl verified it with the lake's CA on all three hosts. In Chromium (certificate errors ignored, since the CA is not in its store) `sam.agent` signed in and landed on `https://frontend.servicedesk.local:8443/p/home`.
+- **The lake's archive can live in the project root** (git-ignored): start-helpers unpacks and runs it from there, so it survives a devcontainer rebuild, which `/opt` does not.
+- **The carrier helper does not start in the devcontainer:** the `mcp` Python package is missing, and so is pip. Parcel tracking is off without it.
+- **The app's side, measured first** with a stand-in HTTPS proxy on 8443 and a stub discovery document on 9495: the client was created as `lake` / `frontend`, and "Sign in with the data lake" in Chromium went to `/oidc/authorize` with `client_id=frontend` and `redirect_uri=https://frontend.servicedesk.local:8443/oauth/v2/callback`.
 - **Existing databases follow at the next start:** `OIDC.SUB_ClientCreation` finds the client by alias (`lake`) and updates it.
 - **The devcontainer did not forward 8443 or 9495** explicitly. The browser on the laptop needs both, on the same port numbers: the ingress, and the issuer's sign-in page.
 - **The devcontainer cannot boot the app:** its Dockerfile installs JDK 21, and the project needs 25 (`run --local`: "JDK 25 not found"). Not changed here; measured with a temporary Temurin 25.
