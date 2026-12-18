@@ -2020,6 +2020,7 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
 - **PGDG's `postgresql-15-pgvector` did not install beside Debian's server:** apt rejected its `postgresql-15 (>> 15.20)` dependency and would only install it with PGDG's server build.
 - **What worked:** `postgresql-server-dev-15` from Debian, then pgvector v0.8.7 built from source with `make OPTFLAGS="" with_llvm=no` and `make install`. The server was not restarted.
 - `create extension vector` needs the `postgres` superuser; the `mendix` role is refused.
-- It is not in the Dockerfile, so a container rebuild loses it.
+- The Dockerfile now builds it the same way, with the server-dev package following the installed major version. Verified in a fresh `devcontainers/base:bookworm` image with Debian's `postgresql`: `create extension vector` gives 0.8.7, and a distance query runs. The full devcontainer image was not rebuilt.
+- The databases live in the container, so after a rebuild `servicedesk_vectors`, its extension and `servicedesk_reader` are created again with the README's commands.
 
 Verified: a `vector` distance query runs in `servicedesk_vectors`, `servicedesk_reader` can log in, and the app starts without errors. Loading the policy documents was not tested.

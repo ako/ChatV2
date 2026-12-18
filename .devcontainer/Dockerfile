@@ -25,6 +25,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends wget apt-transp
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# pgvector, for the PgVector knowledge base (README, "Policy knowledge bases").
+# Debian 12 has no pgvector package, and the PGDG one requires PGDG's server
+# build (postgresql-15 >> 15.20), so build it against the server installed above.
+# The version of the server-dev package follows that server's major version.
+RUN PG_MAJOR="$(ls /usr/lib/postgresql)" && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends build-essential git "postgresql-server-dev-$PG_MAJOR" && \
+    git clone --depth 1 --branch v0.8.7 https://github.com/pgvector/pgvector.git /tmp/pgvector && \
+    make -C /tmp/pgvector OPTFLAGS="" with_llvm=no && \
+    make -C /tmp/pgvector OPTFLAGS="" with_llvm=no install && \
+    rm -rf /tmp/pgvector && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
 # The Python MCP SDK 2.x, for the demo's carrier server (tools/carrier-mcp/server.py).
 # System-wide, because tools/start-helpers.sh runs it with plain python3; Debian
 # marks its Python as externally managed, hence --break-system-packages.

@@ -282,14 +282,14 @@ Free models are often rate-limited. If the assistant answers with an error, try 
 *Load into knowledge base* on the **Policy documents** page splits a document into paragraphs and loads them twice:
 
 - into a **Mendix Cloud GenAI** knowledge base (collection `policies`), used by the design-time SupportAgent. It needs `MX_KB_KEY`.
-- into a **PgVector** knowledge base in a local PostgreSQL database, used by the runtime agent. It is embedded by a Mendix Cloud GenAI embeddings model, because OpenRouter has no embedding models. It needs `MX_EMBEDDINGS_KEY` and a database with pgvector. Set the database up once, on the app's local PostgreSQL 16:
+- into a **PgVector** knowledge base in a local PostgreSQL database, used by the runtime agent. It is embedded by a Mendix Cloud GenAI embeddings model, because OpenRouter has no embedding models. It needs `MX_EMBEDDINGS_KEY` and a database with pgvector.
+
+**pgvector itself.** The devcontainer has it: its Dockerfile builds pgvector 0.8.7 against the container's PostgreSQL 15. Debian 12 has no pgvector package, and the one from apt.postgresql.org only installs together with that repository's own server build. Elsewhere, install pgvector for your PostgreSQL version (see [pgvector's installation notes](https://github.com/pgvector/pgvector#installation)).
+
+**The database**, once per container, as the `postgres` superuser: the `mendix` role may not create the extension.
 
 ```bash
-apt-get install -y postgresql-16-pgvector
-```
-
-```bash
-su postgres -c "psql -c 'create database servicedesk_vectors owner mendix' -d postgres && psql -d servicedesk_vectors -c 'create extension vector'"
+sudo su postgres -c "psql -d postgres -c 'create database servicedesk_vectors owner mendix' && psql -d servicedesk_vectors -c 'create extension vector'"
 ```
 
 Change the database with the `ServiceDesk.PgVectorJdbcUrl`, `ServiceDesk.PgVectorUser` and `ServiceDesk.PgVectorPassword` constants.
@@ -364,8 +364,12 @@ The app also reads the PgVector database (`servicedesk_vectors`) with plain SQL,
 ```
 
 ```bash
-su postgres -c "psql -d servicedesk_vectors -c \"create role servicedesk_reader login password '$(cat .mxcli/vectordb-reader.password)'; grant connect on database servicedesk_vectors to servicedesk_reader; grant usage on schema public to servicedesk_reader; grant select on all tables in schema public to servicedesk_reader; alter default privileges for role mendix in schema public grant select on tables to servicedesk_reader\""
+{ printf "create role servicedesk_reader login password '%s';\n" "$(cat .mxcli/vectordb-reader.password)"
+  echo "grant connect on database servicedesk_vectors to servicedesk_reader; grant usage on schema public to servicedesk_reader; grant select on all tables in schema public to servicedesk_reader; alter default privileges for role mendix in schema public grant select on tables to servicedesk_reader;"
+} | sudo su postgres -c "psql -v ON_ERROR_STOP=1 -d servicedesk_vectors"
 ```
+
+The password goes to psql on standard input, so it does not show up in the process list. Then add `--constant ServiceDesk.VectorDbReaderPassword=@file:.mxcli/vectordb-reader.password` to the run command, as the one above does.
 
 ## Rich chat answers (cards)
 
