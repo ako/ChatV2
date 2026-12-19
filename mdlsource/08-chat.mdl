@@ -8,6 +8,33 @@ mdl 1;
 drop microflow if exists "ServiceDesk"."SUB_ApplyAgentRuntimeSettings";
 drop microflow if exists "ServiceDesk"."ACT_ChatContext_SupportAgent_Action";
 
+/** Ends a failed chat turn with the reason in the assistant's message, which the chat shows under "Error". Conversational UI's own failure path writes an empty message, so a user sees only "Error". */
+create or modify microflow "ServiceDesk"."SUB_Chat_ShowError" ($ChatContext: ConversationalUI.ChatContext, $Reason: String)
+folder 'Chat'
+begin
+  retrieve $Message from ConversationalUI.Message where [ConversationalUI.Message_ChatContext = $ChatContext][Role = 'assistant'][Status = 'Loading'] sort by createdDate desc first;
+  if $Message != empty then
+    change $Message ("Content" = '**The assistant could not answer.** ' + $Reason, "Status" = ConversationalUI.ENUM_MessageStatus.Error) commit refresh;
+  end if;
+  call microflow ConversationalUI.ChatContext_SetStatus(ChatContext = $ChatContext);
+  commit $ChatContext refresh;
+end;
+
+/** The text of a failed call for the chat: the error message, cut to 300 characters, or a pointer to the log when there is none. */
+create or modify microflow "ServiceDesk"."SUB_Chat_ErrorReason" ($Prefix: String, $Detail: String)
+returns String as $Reason
+folder 'Chat'
+begin
+  if $Detail = empty or trim($Detail) = '' then
+    return $Prefix + ' The app log has the details.';
+  end if;
+  declare $Text String = trim($Detail);
+  if length($Text) > 300 then
+    set $Text = substring($Text, 0, 300) + '…';
+  end if;
+  return $Prefix + ' ' + $Text;
+end;
+
 /** Conversational UI action microflow: sends the conversation to the support agent and stores its answer. A request for a person, or a chat a person is handling, skips the model. */
 create or modify microflow "ServiceDesk"."ChatContext_SupportAgent_ActionMicroflow" ($ChatContext: ConversationalUI.ChatContext)
 returns Boolean as $Success
@@ -20,19 +47,24 @@ begin
   end if;
   $Request = call microflow ConversationalUI.ChatContext_Preprocessing(ChatContext = $ChatContext);
   if $Request = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'The question could not be prepared for the model. The app log has the details.');
+    return true;
   end if;
   call microflow "ServiceDesk"."SUB_Request_StartWithUser" (ChatContext = $ChatContext, Request = $Request);
   $Response = call java action AgentEditorCommons.Agent_CallDocument_WithHistory(Agent = 'ServiceDesk.SupportAgent', Request = $Request, OptionalContextObject = empty) on error without rollback begin
     log error node 'ServiceDesk' 'Support agent call failed: {1}' with ({1} = $latestError/Message);
-    return false;
+    $Reason = call microflow "ServiceDesk"."SUB_Chat_ErrorReason" (Prefix = 'The model call failed:', Detail = $latestError/Message);
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = $Reason);
+    return true;
   end error;
   if $Response = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'No AI model answered: the agent has no model set up. Start the app with the GenAI keys (see the README); the app log has the details.');
+    return true;
   end if;
   retrieve $Message from $Response/GenAICommons.Response_Message;
   if $Message = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'The model''s response held no message.');
+    return true;
   end if;
   call microflow ConversationalUI.ChatContext_UpdateAssistantResponse(ChatContext = $ChatContext, MessageStatus = ConversationalUI.ENUM_MessageStatus.Success, Response = $Response);
   return true;

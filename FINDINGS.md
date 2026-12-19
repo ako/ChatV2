@@ -2001,3 +2001,14 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
 - **Board view:** a card that sets no `label` shows its id as the label, so the waiting answer card has an explicit `waiting` label. The same agent card id appears in every swimlane that names it, which is how one agent card is shared by several askers.
 - **Verified in Chromium** at 1440 px wide: every panel renders with data, with no page or console errors. Each panel query, including the board's links and groups, also ran on its own through MCP `sql`.
 - **No mxcli gates:** this change touches no MDL and no model, only a lake dashboard file, start-helpers, the README and this file.
+
+## The chat showed a bare "Error" when the model call failed
+
+- **Symptom.** With the app started without the GenAI keys, a question in a chat that already existed showed only "Error", with no reason.
+- **Cause.** Conversational UI's `ChatContext_ExecuteAction` writes the assistant message with status Error and an empty content whenever the action microflow returns false. Every failure path in our two action microflows returned false.
+  - With no key, `Agent_CallDocument_WithHistory` does not throw. It logs "Select a model on the agent version in use" and returns an empty response.
+- **Fix.** `SUB_Chat_ShowError` writes the reason into the loading assistant message, marks it as an error and returns true, so Conversational UI's empty error message is never written.
+  - The chat shows the reason under "Error", because the message content renders whatever the status.
+  - Opening a chat with no model (`ACT_SupportChat_Open`, `ACT_RuntimeChat_Open`, `ACT_Chat_New`) used to do nothing at all; it now shows an error dialog.
+- **Verified in Chromium.** Started with keys, opened a customer chat, restarted without keys, sent a question: the chat shows "No AI model answered: the agent has no model set up…". With no prior chat, "Ask the assistant" shows the dialog.
+- **mxcli.** `create or modify` refused to splice the new activities into the four existing flows ("no free room for the fragment"). Per its advice I did a one-off drop and create in a single script, which kept the grants; the kept scripts hold the result, and a second exec writes nothing.

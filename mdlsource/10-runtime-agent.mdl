@@ -130,22 +130,28 @@ folder 'Runtime agent'
 begin
   $Request = call microflow ConversationalUI.ChatContext_Preprocessing(ChatContext = $ChatContext);
   if $Request = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'The question could not be prepared for the model. The app log has the details.');
+    return true;
   end if;
   $Agent = call microflow "ServiceDesk"."SUB_GetRuntimeAgent" ();
   if $Agent = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'The OpenRouter agent is not set up. Check the startup log of ASU_SeedRuntimeAgent.');
+    return true;
   end if;
   $Response = call java action AgentCommons.Agent_Call_WithHistory(Agent = $Agent, Request = $Request, OptionalContextObject = empty) on error without rollback begin
     log error node 'ServiceDesk' 'Runtime agent call failed: {1}' with ({1} = $latestError/Message);
-    return false;
+    $Reason = call microflow "ServiceDesk"."SUB_Chat_ErrorReason" (Prefix = 'The model call failed:', Detail = $latestError/Message);
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = $Reason);
+    return true;
   end error;
   if $Response = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'No AI model answered: the agent has no model set up. Start the app with the GenAI keys (see the README); the app log has the details.');
+    return true;
   end if;
   retrieve $Message from $Response/GenAICommons.Response_Message;
   if $Message = empty then
-    return false;
+    call microflow "ServiceDesk"."SUB_Chat_ShowError" (ChatContext = $ChatContext, Reason = 'The model''s response held no message.');
+    return true;
   end if;
   call microflow ConversationalUI.ChatContext_UpdateAssistantResponse(ChatContext = $ChatContext, MessageStatus = ConversationalUI.ENUM_MessageStatus.Success, Response = $Response);
   return true;
