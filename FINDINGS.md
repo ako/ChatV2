@@ -2012,3 +2012,23 @@ Measured on Mendix 11.16.1, Business Events 3.12.2, duckgraphlake d818eeb (DuckD
   - Opening a chat with no model (`ACT_SupportChat_Open`, `ACT_RuntimeChat_Open`, `ACT_Chat_New`) used to do nothing at all; it now shows an error dialog.
 - **Verified in Chromium.** Started with keys, opened a customer chat, restarted without keys, sent a question: the chat shows "No AI model answered: the agent has no model set up…". With no prior chat, "Ask the assistant" shows the dialog.
 - **mxcli.** `create or modify` refused to splice the new activities into the four existing flows ("no free room for the fragment"). Per its advice I did a one-off drop and create in a single script, which kept the grants; the kept scripts hold the result, and a second exec writes nothing.
+
+## mxcli built from ako/mxcli main (e9d2d308d)
+
+Tested against nightly-20261207-faa12782f, the build the project used until now (652 commits apart).
+
+- **check.** 42 of 43 scripts give the same result. `04-pages.mdl` now fails: `sort by "CreatedDate"` on `RefundRequest` (an `AutoCreatedDate`) is refused with a predicted CE1613. The stored page sorts by `createdDate` and `mx check` accepts it, so this is a false positive (ako/mxcli#3296). The script now writes `sort by createdDate`, as `describe page` prints it.
+- **exec: one-time writes, then unchanged.**
+  - A bare `save changes` now stores ClosePage true, as Studio Pro does (ako/mxcli#2536). The Save button on `WF_ResolveTicket` relied on the old default of staying open, so the script now says `with (ClosePage: false)`.
+  - Five agent documents now store their context entity's `documentId`, which was empty before.
+  - The two agent-bus business event services no longer store `Length: 200` on their string attributes. `mx check` is clean, and the live bus test still gets the BikeFitAgent's answer over Kafka.
+- **lint.** 1 error, as before, but 108 warnings instead of 85. The extra 23 come from new rules, and they are about the project, not lint bugs:
+  - CONV026: validation stops at the first failed check;
+  - CONV030: a commit without refresh in client, while a list on the page shows that entity;
+  - PERF002: a database retrieve inside a loop;
+  - PERF003: rows loaded only to add them up.
+- **report.** The score drops from 26 to 20 because of those warnings.
+- **docker check** reports 0 errors, and all 69 tests pass.
+- **App.** It boots without errors, and `playwright check` finds no console errors on home, tickets and orders. Pass page URLs (`/p/tickets`): a bare page name answers 404.
+- **CDC live test.** `Tool_CreateTicket` through `--attach` hangs with the old build and the new one alike, so it is not an mxcli change. Still to be looked into.
+- **Building mxcli** now needs ANTLR: `make -C mdl/grammar bootstrap`, then `export ANTLR4_TOOLS_ANTLR_VERSION=4.13.2` before `make build`.
