@@ -182,6 +182,10 @@ begin
   declare $Slug String = '';
   declare $Label String = '';
   declare $At Integer = find($Body, '[[');
+  if $At < 0 then
+    return $Body;
+  end if;
+  retrieve $AllPages from "ServiceDesk"."WikiPage";
   while $At >= 0
   begin
     set $Close = find($Body, ']]', $At + 2);
@@ -191,7 +195,7 @@ begin
     set $Inner = trim(substring($Body, $At + 2, $Close - $At - 2));
     set $Slug = toLowerCase(if find($Inner, '|') >= 0 then trim(substring($Inner, 0, find($Inner, '|'))) else $Inner);
     set $Label = (if find($Inner, '|') >= 0 then trim(substring($Inner, find($Inner, '|') + 1)) else '');
-    retrieve $Target from "ServiceDesk"."WikiPage" where [Slug = $Slug] first;
+    $Target = find $AllPages where $currentObject/Slug = $Slug;
     set $Out = $Out + substring($Body, $Pos, $At - $Pos)
       + (if $Target != empty then '**' + (if $Label != '' then $Label else $Target/Title) + '**' else '*' + (if $Label != '' then $Label else $Slug) + '*');
     set $Pos = $Close + 2;
@@ -853,8 +857,9 @@ folder 'Wiki'
 begin
   retrieve $Pages from "ServiceDesk"."WikiPage" where [Slug = '__none__'];
   retrieve $Links from $WikiPage/"ServiceDesk"."WikiLink_From";
+  retrieve $AllPages from "ServiceDesk"."WikiPage";
   loop $Link in $Links begin
-    retrieve $Target from "ServiceDesk"."WikiPage" where [Slug = $Link/ToSlug] first;
+    $Target = find $AllPages where $currentObject/Slug = $Link/ToSlug;
     if $Target != empty then
       add $Target to $Pages;
     end if;

@@ -54,13 +54,17 @@ begin
   $NewMessages = create list of ConversationalUI.Message;
   $NewNotices = create list of "ServiceDesk"."ChatNotice";
   retrieve $Shipments from "ServiceDesk"."Shipment" where [Delivered = false];
+  -- one query each, before the loop: the latest problem per shipment, the notices already posted, the customers' support chats
+  retrieve $Problems from "ServiceDesk"."TrackingEvent" where [Stage = 'EXCEPTION']["ServiceDesk"."TrackingEvent_Shipment"/"ServiceDesk"."Shipment"/Delivered = false] sort by At desc;
+  retrieve $Posted from "ServiceDesk"."ChatNotice";
+  retrieve $SupportChats from ConversationalUI.ChatContext where [ConversationalUI.ChatContext_ProviderConfig_Active/ConversationalUI.ProviderConfig/ActionMicroflow = 'ServiceDesk.ChatContext_SupportAgent_ActionMicroflow'] sort by changedDate desc;
   loop $Shipment in $Shipments begin
-    retrieve $Problem from "ServiceDesk"."TrackingEvent" where ["ServiceDesk"."TrackingEvent_Shipment" = $Shipment][Stage = 'EXCEPTION'] sort by At desc first;
+    $Problem = find $Problems where $currentObject/"ServiceDesk"."TrackingEvent_Shipment" = $Shipment;
     if $Problem = empty then
       continue;
     end if;
     declare $Key String = $Shipment/TrackingCode + '|' + formatDateTimeUTC($Problem/At, 'yyyy-MM-dd''T''HH:mm') + '|' + (if $Problem/Text = empty then '' else $Problem/Text);
-    retrieve $Existing from "ServiceDesk"."ChatNotice" where [NoticeKey = $Key] first;
+    $Existing = find $Posted where $currentObject/NoticeKey = $Key;
     if $Existing != empty then
       continue;
     end if;
@@ -76,7 +80,7 @@ begin
     if $User = empty then
       continue;
     end if;
-    retrieve $Chat from ConversationalUI.ChatContext where [System.owner = $User][ConversationalUI.ChatContext_ProviderConfig_Active/ConversationalUI.ProviderConfig/ActionMicroflow = 'ServiceDesk.ChatContext_SupportAgent_ActionMicroflow'] sort by changedDate desc first;
+    $Chat = find $SupportChats where $currentObject/System.owner = $User;
     if $Chat = empty then
       continue;
     end if;

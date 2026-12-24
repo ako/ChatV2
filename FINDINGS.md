@@ -2032,3 +2032,26 @@ Tested against nightly-20261207-faa12782f, the build the project used until now 
 - **App.** It boots without errors, and `playwright check` finds no console errors on home, tickets and orders. Pass page URLs (`/p/tickets`): a bare page name answers 404.
 - **CDC live test.** `Tool_CreateTicket` through `--attach` hangs with the old build and the new one alike, so it is not an mxcli change. Still to be looked into.
 - **Building mxcli** now needs ANTLR: `make -C mdl/grammar bootstrap`, then `export ANTLR4_TOOLS_ANTLR_VERSION=4.13.2` before `make build`.
+
+### The 23 new lint warnings, fixed
+
+- **CONV030, 9 warnings (four commits).** The commits in `SUB_Catalog_Changed`, `SUB_Product_Save`, `SUB_PolicyDocument_Load` and `SUB_ReturnRequest_Withdraw` now refresh in client, so the product, policy and return lists show the change without a page reload.
+- **CONV026, 4 warnings.** `SUB_BomLine_Save`, `SUB_Compat_Add`, `SUB_MountSlot_Save` and `SUB_Handoff_SendReply` now run every check, collect the result in `$Valid` and return once, so a form shows all its errors in one go. A check that only makes sense after an earlier one (a duplicate part once a part is chosen) stays nested under it.
+- **PERF003, 3 warnings.** The delivery statistics use `sum … by`, `sum … of`, `minimum` and `maximum` instead of adding up in the loop; the loop only builds the text. `SUB_AgentBus_JoinParts` uses `count`.
+- **PERF002, 7 warnings.** Each query moved out of its loop, and the loop uses `find` or `filter` on the list instead:
+  - wiki links and rendering: all pages once;
+  - chat metrics: one query for the sub-agents' model spans, one for the turn's tool spans;
+  - delay notices: one query each for the exception events, the posted notices and the support chats.
+
+  The posted notices are now read in full, which is fine while the table is small.
+- **mxcli.** `create or modify` spliced most of these flows. It rebuilt `SUB_Handoff_SendReply`, `SUB_BomLine_Save` and `SUB_MountSlot_Save` itself, and refused `SUB_Compat_Add`, which got a one-off drop and create in one script, keeping its grants. A second exec writes nothing.
+- **Verified.**
+  - lint is back to 1 error and 85 warnings, the same set as with the old build;
+  - the report score is 24;
+  - docker check reports 0 errors;
+  - 76/76 tests pass: 7 new ones in `tests/14-checks-and-sums.test.mdl` cover the validation, the aggregates, wiki links and posting delay notices once;
+  - in Chromium, a support agent's question showed 3 tool calls in the metrics panel, matching the 3 tools the answer used.
+- **Test gotchas.**
+  - The test database has no wiki pages, so a fixture has to create its own.
+  - A validation feedback on an attribute with a domain-model rule throws in a test run; the mount point test uses a duplicate code instead of an empty one.
+  - `mxcli run stop` reaps the helper processes too (the carrier on 8765). Restart them with `tools/start-helpers.sh` before running the tests, or the order card test fails.

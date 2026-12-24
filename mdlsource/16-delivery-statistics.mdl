@@ -267,18 +267,14 @@ begin
   declare $Times String = '';
   declare $Legs String = '';
   declare $Hubs String = '';
-  declare $Parcels Integer = 0;
-  declare $DaysSum Decimal = 0;
-  declare $MinDays Decimal = empty;
-  declare $MaxDays Decimal = empty;
   retrieve $CustTimes from "ServiceDesk"."CustomerDeliveryTimes" where [CustomerEmail = $Customer/Email] sort by "Carrier" asc;
   loop $T in $CustTimes begin
     set $Times = $Times + '- ' + $T/Carrier + ': ' + toString($T/Parcels) + ' parcels, average ' + formatDecimal($T/AvgDays, '0.0') + ' days (fastest ' + formatDecimal($T/MinDays, '0.0') + ', slowest ' + formatDecimal($T/MaxDays, '0.0') + ')' + $NL;
-    set $Parcels = $Parcels + $T/Parcels;
-    set $DaysSum = $DaysSum + $T/AvgDays * $T/Parcels;
-    set $MinDays = (if $MinDays = empty or $T/MinDays < $MinDays then $T/MinDays else $MinDays);
-    set $MaxDays = (if $MaxDays = empty or $T/MaxDays > $MaxDays then $T/MaxDays else $MaxDays);
   end loop;
+  $Parcels = sum $CustTimes by Parcels;
+  $DaysSum = sum $CustTimes of $currentObject/AvgDays * $currentObject/Parcels;
+  $MinDays = minimum $CustTimes by MinDays;
+  $MaxDays = maximum $CustTimes by MaxDays;
   retrieve $CustLegs from "ServiceDesk"."CustomerDeliveryLegStats" where [CustomerEmail = $Customer/Email];
   $CustAllHours = sum $CustLegs by TotalHours;
   loop $L in $CustLegs begin
@@ -308,18 +304,14 @@ begin
   declare $Times String = '';
   declare $Legs String = '';
   declare $Hubs String = '';
-  declare $Parcels Integer = 0;
-  declare $DaysSum Decimal = 0;
-  declare $MinDays Decimal = empty;
-  declare $MaxDays Decimal = empty;
   retrieve $AllTimes from "ServiceDesk"."DeliveryCarrierStats" sort by "Carrier" asc;
   loop $AllT in $AllTimes begin
     set $Times = $Times + '- ' + $AllT/Carrier + ': ' + toString($AllT/Parcels) + ' parcels, average ' + formatDecimal($AllT/AvgDays, '0.0') + ' days (fastest ' + formatDecimal($AllT/MinDays, '0.0') + ', slowest ' + formatDecimal($AllT/MaxDays, '0.0') + ')' + $NL;
-    set $Parcels = $Parcels + $AllT/Parcels;
-    set $DaysSum = $DaysSum + $AllT/AvgDays * $AllT/Parcels;
-    set $MinDays = (if $MinDays = empty or $AllT/MinDays < $MinDays then $AllT/MinDays else $MinDays);
-    set $MaxDays = (if $MaxDays = empty or $AllT/MaxDays > $MaxDays then $AllT/MaxDays else $MaxDays);
   end loop;
+  $Parcels = sum $AllTimes by Parcels;
+  $DaysSum = sum $AllTimes of $currentObject/AvgDays * $currentObject/Parcels;
+  $MinDays = minimum $AllTimes by MinDays;
+  $MaxDays = maximum $AllTimes by MaxDays;
   retrieve $AllLegs from "ServiceDesk"."DeliveryLegStats";
   $AllHours = sum $AllLegs by TotalHours;
   loop $AllL in $AllLegs begin

@@ -151,8 +151,9 @@ begin
     return $Text;
   end if;
   retrieve $SubTraces from GenAICommons.Trace where [StartTime >= $Tool/StartTime][StartTime <= $Tool/EndTime][_ConversationId != $ConversationId] sort by StartTime asc;
+  retrieve $AllSubSpans from GenAICommons.ModelSpan where [GenAICommons.Span_Trace/GenAICommons.Trace[StartTime >= $Tool/StartTime][StartTime <= $Tool/EndTime][_ConversationId != $ConversationId]] sort by StartTime asc;
   loop $Sub in $SubTraces begin
-    retrieve $SubSpans from GenAICommons.ModelSpan where [GenAICommons.Span_Trace = $Sub] sort by StartTime asc;
+    $SubSpans = filter $AllSubSpans where $currentObject/GenAICommons.Span_Trace = $Sub;
     loop $SubSpan in $SubSpans begin
       $SubRow = call microflow "ServiceDesk"."SUB_ChatMetrics_AddModelCall" (Span = $SubSpan, Label = '↳ ↳ agent ' + (if $Sub/_AgentName = empty then 'call' else $Sub/_AgentName), Prices = $Prices, Lines = $Lines, Chat = $Chat, Turn = $Turn);
       set $Text = $Text + $SubRow;
@@ -170,10 +171,11 @@ begin
   $Turn = create "ServiceDesk"."ChatMetricsTotals" ("InputTokens" = 0, "OutputTokens" = 0, "ModelCalls" = 0, "ToolCalls" = 0, "Cost" = 0, "Unpriced" = 0, "Currency" = $Chat/Currency);
   declare $Rows String = '';
   retrieve $Spans from GenAICommons.ModelSpan where [GenAICommons.Span_Trace = $Trace] sort by StartTime asc;
+  retrieve $AllTools from GenAICommons.ToolSpan where [GenAICommons.Span_SubSpan/GenAICommons.Span/GenAICommons.Span_Trace = $Trace] sort by StartTime asc;
   loop $Span in $Spans begin
     $ModelRow = call microflow "ServiceDesk"."SUB_ChatMetrics_AddModelCall" (Span = $Span, Label = 'Model call', Prices = $Prices, Lines = $Lines, Chat = $Chat, Turn = $Turn);
     set $Rows = $Rows + $ModelRow;
-    retrieve $Tools from GenAICommons.ToolSpan where [GenAICommons.Span_SubSpan = $Span] sort by StartTime asc;
+    $Tools = filter $AllTools where $currentObject/GenAICommons.Span_SubSpan = $Span;
     loop $Tool in $Tools begin
       change $Turn ("ToolCalls" = $Turn/ToolCalls + 1);
       change $Chat ("ToolCalls" = $Chat/ToolCalls + 1);
