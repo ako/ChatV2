@@ -211,11 +211,10 @@ folder 'Agent bus'
 begin
   retrieve $Parts from "ServiceDesk"."ConsumedAgentMessage" where [TaskId = $Event/TaskId][Kind = $Event/Kind] sort by Part asc;
   declare $Joined String = '';
-  declare $Count Integer = 0;
   loop $Piece in $Parts begin
     set $Joined = $Joined + (if $Piece/Text = empty then '' else $Piece/Text);
-    set $Count = $Count + 1;
   end loop;
+  $Count = count $Parts;
   if $Count < $Event/Parts then
     log warning node 'ServiceDesk' 'Agent bus: {1} of {2} parts of a {3} for task {4}.' with ({1} = toString($Count), {2} = toString($Event/Parts), {3} = $Event/Kind, {4} = $Event/TaskId);
     return empty;

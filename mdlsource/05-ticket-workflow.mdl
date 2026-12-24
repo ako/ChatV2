@@ -190,7 +190,7 @@ create or modify page "ServiceDesk"."WF_ResolveTicket" folder 'Workflow'
           textarea txtTriage (label: 'AI triage summary', attribute: "TriageSummary", Editable: Never)
           dynamictext txtOrder (content: 'Order: {1}', contentparams: ({1} = Ticket_Order/OrderNumber))
           footer {
-            actionbutton btnSave (caption: 'Save', action: save changes)
+            actionbutton btnSave (caption: 'Save', action: save changes with (ClosePage: false))
           }
         }
         dataview dvTask (datasource: $WorkflowUserTask) {
