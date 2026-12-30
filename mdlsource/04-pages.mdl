@@ -159,7 +159,7 @@ create or modify page "ServiceDesk"."RefundRequest_Overview" folder 'Refunds'
       column (desktopwidth: 12) {
         dynamictext txtHeading (content: 'Refund requests', rendermode: H2)
         datagrid dgRefunds (
-          datasource: database from "ServiceDesk"."RefundRequest" sort by "CreatedDate" desc,
+          datasource: database from "ServiceDesk"."RefundRequest" sort by createdDate desc,
           PagingPosition: bottom,
           designproperties: ('Hover': on, 'Striped': on)
         ) {

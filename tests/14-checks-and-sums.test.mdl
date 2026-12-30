@@ -1,0 +1,80 @@
+mdl 1;
+
+-- The catalog forms report every failed check, the delivery statistics add up
+-- with aggregates, and microflows that used to query inside a loop still give
+-- the same answers.
+
+/**
+ * @test A BOM line with no part and quantity 0 is not saved
+ * @expect $Saved = false
+ */
+retrieve $Bike from ServiceDesk.Product first;
+$Line = create ServiceDesk.BomLine (Quantity = 0, ServiceDesk.BomLine_Bike = $Bike);
+$Saved = call microflow ServiceDesk.SUB_BomLine_Save(BomLine = $Line);
+/
+
+/**
+ * @test A second mount point with the same code on a bike is not saved
+ * @expect $Saved = false
+ */
+retrieve $Bike from ServiceDesk.Product first;
+$First = create ServiceDesk.MountSlot (Code = 'lint_fix_slot', ServiceDesk.MountSlot_Product = $Bike);
+commit $First;
+$Second = create ServiceDesk.MountSlot (Code = 'lint_fix_slot', ServiceDesk.MountSlot_Product = $Bike);
+$Saved = call microflow ServiceDesk.SUB_MountSlot_Save(MountSlot = $Second);
+/
+
+/**
+ * @test A compatibility with no product chosen is not added
+ * @expect $Added = false
+ */
+retrieve $Product from ServiceDesk.Product first;
+$Pick = create ServiceDesk.CatalogPick (Direction = 'on', ServiceDesk.CatalogPick_Product = $Product);
+$Added = call microflow ServiceDesk.SUB_Compat_Add(CatalogPick = $Pick);
+/
+
+/**
+ * @test A product cannot be made to fit on itself
+ * @expect $Added = false
+ */
+retrieve $Product from ServiceDesk.Product first;
+$Pick = create ServiceDesk.CatalogPick (Direction = 'on', ServiceDesk.CatalogPick_Product = $Product, ServiceDesk.CatalogPick_Target = $Product);
+$Added = call microflow ServiceDesk.SUB_Compat_Add(CatalogPick = $Pick);
+/
+
+/**
+ * @test "Links to" lists the pages a page links to that exist, and skips a missing one
+ * @expect $Count = 1
+ */
+$Existing = create ServiceDesk.WikiPage (Slug = 'lint-fix-target', Title = 'Lint fix target');
+commit $Existing;
+$Page = create ServiceDesk.WikiPage (Slug = 'lint-fix-check', Title = 'Lint fix check');
+$ToExisting = create ServiceDesk.WikiLink (ToSlug = $Existing/Slug, ServiceDesk.WikiLink_From = $Page);
+$ToMissing = create ServiceDesk.WikiLink (ToSlug = 'no-such-page-anywhere', ServiceDesk.WikiLink_From = $Page);
+commit $Page;
+commit $ToExisting;
+commit $ToMissing;
+$Pages = call microflow ServiceDesk.DS_WikiPage_LinksTo(WikiPage = $Page);
+$Count = count $Pages;
+/
+
+/**
+ * @test Delay notices are posted once: a second run right after posts nothing
+ * @expect $Again = 0
+ */
+$First = call microflow ServiceDesk.SUB_DelayNotices_Post();
+$Again = call microflow ServiceDesk.SUB_DelayNotices_Post();
+/
+
+/**
+ * @test The delivery statistics count every delivered parcel across carriers
+ * @expect $Ok = true
+ */
+retrieve $Stats from ServiceDesk.DeliveryCarrierStats;
+declare $Expected Integer = 0;
+loop $S in $Stats begin
+  set $Expected = $Expected + $S/Parcels;
+end loop;
+$Answer = call microflow ServiceDesk.SUB_DeliveryStats_All();
+declare $Ok Boolean = (if $Expected = 0 then contains($Answer, 'no delivered orders') else contains($Answer, '(' + toString($Expected) + ' delivered parcels'));
+/

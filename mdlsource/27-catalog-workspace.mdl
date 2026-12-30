@@ -57,7 +57,7 @@ create or modify microflow "ServiceDesk"."SUB_Catalog_Changed" ($Product: "Servi
 folder 'Catalog workspace'
 begin
   if $Product != empty then
-    change $Product ("ModelVersion" = $Product/ModelVersion + 1) commit;
+    change $Product ("ModelVersion" = $Product/ModelVersion + 1) commit refresh;
   end if;
   retrieve $Snapshot from "ServiceDesk"."GraphNode";
   delete $Snapshot;
@@ -67,7 +67,7 @@ end;
 create or modify microflow "ServiceDesk"."SUB_Product_Save" ($Product: "ServiceDesk"."Product")
 folder 'Catalog workspace'
 begin
-  commit $Product;
+  commit $Product refresh;
   call microflow "ServiceDesk"."SUB_Catalog_Changed" (Product = $Product);
 end;
 
@@ -129,12 +129,17 @@ folder 'Catalog workspace'
 begin
   retrieve $Product from $CatalogPick/"ServiceDesk"."CatalogPick_Product";
   retrieve $Target from $CatalogPick/"ServiceDesk"."CatalogPick_Target";
+  declare $Valid Boolean = true;
   if $Target = empty then
     validation feedback $CatalogPick/"ServiceDesk"."CatalogPick_Target" message 'Choose a product.';
-    return false;
+    set $Valid = false;
+  else
+    if $Target = $Product then
+      validation feedback $CatalogPick/"ServiceDesk"."CatalogPick_Target" message 'A product cannot fit on itself.';
+      set $Valid = false;
+    end if;
   end if;
-  if $Target = $Product then
-    validation feedback $CatalogPick/"ServiceDesk"."CatalogPick_Target" message 'A product cannot fit on itself.';
+  if not($Valid) then
     return false;
   end if;
   if $CatalogPick/Direction = 'on' then
@@ -236,17 +241,22 @@ folder 'Catalog workspace'
 begin
   retrieve $Part from $BomLine/"ServiceDesk"."BomLine_Part";
   retrieve $Bike from $BomLine/"ServiceDesk"."BomLine_Bike";
+  declare $Valid Boolean = true;
   if $Part = empty then
     validation feedback $BomLine/"ServiceDesk"."BomLine_Part" message 'Choose a part.';
-    return false;
+    set $Valid = false;
+  else
+    retrieve $Twin from "ServiceDesk"."BomLine" where ["ServiceDesk"."BomLine_Bike" = $Bike]["ServiceDesk"."BomLine_Part" = $Part][id != $BomLine] first;
+    if $Twin != empty then
+      validation feedback $BomLine/"ServiceDesk"."BomLine_Part" message 'This bike already has a line for this part.';
+      set $Valid = false;
+    end if;
   end if;
   if $BomLine/Quantity < 1 then
     validation feedback $BomLine/Quantity message 'At least one.';
-    return false;
+    set $Valid = false;
   end if;
-  retrieve $Twin from "ServiceDesk"."BomLine" where ["ServiceDesk"."BomLine_Bike" = $Bike]["ServiceDesk"."BomLine_Part" = $Part][id != $BomLine] first;
-  if $Twin != empty then
-    validation feedback $BomLine/"ServiceDesk"."BomLine_Part" message 'This bike already has a line for this part.';
+  if not($Valid) then
     return false;
   end if;
   commit $BomLine refresh;
@@ -303,13 +313,18 @@ returns Boolean as $Saved
 folder 'Catalog workspace'
 begin
   retrieve $Bike from $MountSlot/"ServiceDesk"."MountSlot_Product";
+  declare $Valid Boolean = true;
   if $MountSlot/Code = empty or trim($MountSlot/Code) = '' then
     validation feedback $MountSlot/Code message 'Enter a code, e.g. rear_rack.';
-    return false;
+    set $Valid = false;
+  else
+    retrieve $Twin from "ServiceDesk"."MountSlot" where ["ServiceDesk"."MountSlot_Product" = $Bike][Code = $MountSlot/Code][id != $MountSlot] first;
+    if $Twin != empty then
+      validation feedback $MountSlot/Code message 'This bike already has a mount point with this code.';
+      set $Valid = false;
+    end if;
   end if;
-  retrieve $Twin from "ServiceDesk"."MountSlot" where ["ServiceDesk"."MountSlot_Product" = $Bike][Code = $MountSlot/Code][id != $MountSlot] first;
-  if $Twin != empty then
-    validation feedback $MountSlot/Code message 'This bike already has a mount point with this code.';
+  if not($Valid) then
     return false;
   end if;
   commit $MountSlot refresh;

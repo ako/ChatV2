@@ -538,7 +538,7 @@ begin
       workflow operation abort $Workflow reason 'Withdrawn by the customer';
     end if;
   end loop;
-  change $ReturnRequest ("Status" = ServiceDesk.ENUM_ReturnStatus.Withdrawn) commit;
+  change $ReturnRequest ("Status" = ServiceDesk.ENUM_ReturnStatus.Withdrawn) commit refresh;
   return true;
 end;
 

@@ -293,14 +293,19 @@ end;
 create or modify microflow "ServiceDesk"."SUB_Handoff_SendReply" ($HandoffDraft: "ServiceDesk"."HandoffDraft")
 folder 'Chat handoff'
 begin
-  if $HandoffDraft/Text = empty or trim($HandoffDraft/Text) = '' then
-    validation feedback $HandoffDraft/Text message 'Type a reply first.';
-    return;
-  end if;
   retrieve $Handoff from $HandoffDraft/"ServiceDesk"."HandoffDraft_ChatHandoff";
   retrieve $Chat from $Handoff/"ServiceDesk"."ChatHandoff_ChatContext";
-  if $Handoff/Status = ServiceDesk.ENUM_HandoffStatus.Closed or $Chat = empty then
-    validation feedback $HandoffDraft/Text message 'This chat is back with the assistant.';
+  declare $Valid Boolean = true;
+  if $HandoffDraft/Text = empty or trim($HandoffDraft/Text) = '' then
+    validation feedback $HandoffDraft/Text message 'Type a reply first.';
+    set $Valid = false;
+  else
+    if $Handoff/Status = ServiceDesk.ENUM_HandoffStatus.Closed or $Chat = empty then
+      validation feedback $HandoffDraft/Text message 'This chat is back with the assistant.';
+      set $Valid = false;
+    end if;
+  end if;
+  if not($Valid) then
     return;
   end if;
   declare $Name String = (if $Handoff/AgentName = empty then 'Support' else $Handoff/AgentName);
